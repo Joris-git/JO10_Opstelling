@@ -438,17 +438,17 @@ const F221 = Config.formationById('2-2-1');
 const encode = res => res.periodes.map(p => NAMES.filter(n => n in p.posities || p.wissels.includes(n))
   .map(n => (p.wissels.includes(n) ? 'W' : p.posities[n])).join('')).join('|');
 
-// Vastgelegd met de scheduler van vóór de formatiekeuze (commit 8b7a752): zonder `formation` (en met
-// expliciet 2-1-2) moet generate exact dezelfde schema's blijven geven.
+// Vastgelegd met de scheduler van vóór de formatiekeuze (commit 8b7a752), opnieuw vastgelegd met de scheduler van
+// origin/main vóór de 'liever niet'-balansregel. Met een selectie ZONDER 'liever niet'-posities moet generate exact
+// dezelfde schema's blijven geven (zonder `formation` en met expliciet 2-1-2). Alleen spelers met 'liever niet'-posities
+// (bv. Bastiaan) krijgen sinds die regel een andere seizoensbalans; zie de tests hieronder.
+const SQUAD_FREE = JSON.parse(JSON.stringify(SQUAD)); SQUAD_FREE.players.forEach(p => { p.avoid = []; });
 const GOLDEN_212 = [
-  '5:1:KVVMS|KMVSV|SKMVV|VKSVM', '5:7:KVSMV|KMSVV|MKVVS|VKVSM', '5:42:KVSVM|KMSVV|MKVSV|VKVMS',
-  '6:1:KVSMSV|KMSVSV|MKVSVS|VKVSMS', '6:7:KMSVVS|KVSMVS|VKMSSV|SKVSMV', '6:42:KVSSMV|KMSSVV|SKVVSM|VKMVSS',
-  '7:1:KWMVVSS|KMVVWSS|MKWSSVV|WKSSMVV', '7:7:KWMVSVS|KMSVSVW|MKWSVSV|WKVSVSM', '7:42:KWVVMSS|KMWVVSS|MKSSWVV|WKMSSVV',
-  '8:1:KWMSWSVV|KMWSVVWS|VKSWVWSM|WKVVSMSW', '8:7:KWMVVSWS|KVWMSWSV|SKVWWVSM|WKSSMVVW', '8:42:KWWVMVSS|KMVWVWSS|VKVMSSWW|WKSSWMVV',
-  '9:1:KWWSVSMVW|KMSVWWSWV|VKWWSVWMS|WKVMWWVSS', '9:7:KWWMSSVVW|KVVSWWWMS|SKWWVMSWV|WKSVWVWSM', '9:42:KWSVMWWSV|KMSWWSVVW|VKWSSVWWM|WKVWVWSMS',
+  '5:1:KVVSM|KSVMV|MKSVV|VKMVS', '5:7:KVSVM|KSMVV|MKVSV|VKVMS', '5:42:KVSVM|KMSVV|MKVSV|VKVMS', '6:1:KVSVMS|KMSVVS|SKVSVM|MKVSSV', '6:7:KVSVMS|KSMVVS|MKVSSV|SKVMSV', '6:42:KMVVSS|KVVMSS|VKSSVM|SKMSVV', '7:1:KWSMSVV|KMSVSWV|MKVWVSS|WKVSVMS', '7:7:KWVMSVS|KMVSWVS|MKSWVSV|WKSVMSV', '7:42:KWSVSVM|KMWVSVS|MKVSVSW|WKMSVSV', '8:1:KWSSWMVV|KSWMSVWV|VKVWMWSS|WKMVVSSW', '8:7:KWSMSWVV|KVMSSVWW|VKVWWMSS|WKWVVSSM', '8:42:KWSWVSVM|KSSVMWWV|VKWMSVSW|WKVSWVMS', '9:1:KWSVSMWVW|KSWMWVVWS|VKMWVWSSW|WKVSWSWMV', '9:7:KWWSVMVSW|KSVWWWVMS|MKSVSVWWW|WKMWWSSVV', '9:42:KWMSWVVSW|KMWSVWSWV|VKVWWSWMS|WKSVSWMVW',
 ];
-const GOLDEN_212_SEASON = ['KWVSSWMV|KVSMWVSW|VKMWVSWS|WKWVMSVS', 'SKWSVMV|SKSWVMV|WMKVSVS|MWKVSVS',
-  'SVKWSVMW|VVKSMWWS|VWVKWSSM|WMWKVSSV', 'MVVKWSS|MVVKSSW|SWSMKVV|VMSSKWV'];
+const GOLDEN_212_SEASON = [
+  'KWSVSWMV|KSVVMSWW|VKMWWSVS|WKWSVVSM', 'VKWSSMV|WKVSSMV|SVKMVWS|SWKMVVS', 'MVKWSVWS|SWKVWVMS|WSSKMWVV|VMWKVSSW', 'SVSKWVM|WVSKMSV|MSVVKSW|VSVWKMS',
+];
 
 test('formatie: zonder formation (en met 2-1-2) exact dezelfde schema\'s als vóór de formatiekeuze', () => {
   for (const extra of [{}, { formation: F212 }, { formation: { K: 1, V: 2, M: 1, S: 2 } }, { formation: null }]) {
@@ -456,7 +456,7 @@ test('formatie: zonder formation (en met 2-1-2) exact dezelfde schema\'s als vó
     for (const n of [5, 6, 7, 8, 9]) for (const seed of [1, 7, 42]) {
       const players = NAMES.slice(0, n);
       const keepers = [players[0], players[0], players[1], players[1]];
-      got.push(`${n}:${seed}:` + encode(Scheduler.generate(Object.assign({ players, keepers, periods: 4, history: [], squad: SQUAD, seed, locks: [] }, extra))));
+      got.push(`${n}:${seed}:` + encode(Scheduler.generate(Object.assign({ players, keepers, periods: 4, history: [], squad: SQUAD_FREE, seed, locks: [] }, extra))));
     }
     assert.deepStrictEqual(got, GOLDEN_212, JSON.stringify(extra));
     // met seizoenshistorie (seizoensbalans + P1-regel)
@@ -464,12 +464,51 @@ test('formatie: zonder formation (en met 2-1-2) exact dezelfde schema\'s als vó
     for (let m = 0; m < 4; m++) {
       const players = NAMES.slice(0, 8 - (m % 2));
       const keepers = [players[m], players[m], players[m + 1], players[m + 1]];
-      const r = Scheduler.generate(Object.assign({ players, keepers, periods: 4, history: history.slice(), squad: SQUAD, seed: 100 + m, locks: [] }, extra));
+      const r = Scheduler.generate(Object.assign({ players, keepers, periods: 4, history: history.slice(), squad: SQUAD_FREE, seed: 100 + m, locks: [] }, extra));
       out.push(encode(r));
       history.push({ id: m + 1, datum: `2026-09-0${m + 1}`, periodes: r.periodes });
     }
     assert.deepStrictEqual(out, GOLDEN_212_SEASON, JSON.stringify(extra));
   }
+});
+
+// Spelers met 'liever niet'-posities verdelen hun tijd gelijk over de linies die overblijven: Bastiaan (geen spits)
+// verdedigt dus niet alleen maar speelt ook middenveld — ook als de historie vol verdedigen zit.
+test('liever niet: Bastiaan (geen spits) speelt zowel verdediging als middenveld, ook na een seizoen vol verdedigen', () => {
+  const P8 = NAMES.slice(0, 8);
+  for (const form of [F212, F221]) {
+    const history = [];
+    // 6 oude wedstrijden waarin Bastiaan alleen verdedigde (zoals in de v1-app)
+    for (let w = 0; w < 6; w++) {
+      const per = () => ({ posities: { Abel: 'K', Bastiaan: 'V', Noud: 'V', Coen: 'M', James: 'S', Izzy: 'S' }, wissels: ['Giulio', 'Bram'] });
+      history.push({ id: 500 + w, datum: `2026-08-${String(10 + w).padStart(2, '0')}`, periodes: [per(), per(), per(), per()] });
+    }
+    const tot = { V: 0, M: 0, S: 0 }; let withM = 0;
+    for (let w = 0; w < 8; w++) {
+      const keepers = Scheduler.suggestKeepers({ players: P8, history, squad: SQUAD, periods: 4 });
+      const r = Scheduler.generate({ players: P8, keepers, periods: 4, history: history.slice(), squad: SQUAD, seed: 300 + w, formation: form });
+      assert.deepStrictEqual(hardViolations(r, P8, r.keepers || keepers, [], form), [], `hard rules w${w}`);
+      let m = 0;
+      r.periodes.forEach(per => { const c = per.posities.Bastiaan; if (c in tot) tot[c]++; if (c === 'M') m++; });
+      if (m) withM++;
+      history.push({ id: 600 + w, datum: `2026-09-${String(10 + w).padStart(2, '0')}`, periodes: r.periodes });
+    }
+    assert.strictEqual(tot.S, 0, 'nooit spits');
+    assert.ok(tot.M >= tot.V, `na een seizoen vol verdedigen meer middenveld dan verdediging: ${JSON.stringify(tot)}`);
+    assert.ok(withM >= 6, `in bijna elke wedstrijd ook middenveld (${withM}/8)`);
+  }
+});
+
+test('liever niet: per wedstrijd wisselt Bastiaan tussen verdediging en middenveld als hij ≥ 2 veldperiodes speelt', () => {
+  let both = 0, cases = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    const P8 = NAMES.slice(0, 8);
+    const keepers = ['Noud', 'Noud', 'Abel', 'Abel'];
+    const r = Scheduler.generate({ players: P8, keepers, periods: 4, history: [], squad: SQUAD, seed });
+    const col = r.periodes.map(p => p.posities.Bastiaan).filter(c => c === 'V' || c === 'M');
+    if (col.length >= 2) { cases++; if (col.includes('V') && col.includes('M')) both++; }
+  }
+  assert.ok(cases > 0 && both === cases, `${both}/${cases}`);
 });
 
 test('formatie: Config.FORMATIONS, formationById/formationId en formationFor(n, base)', () => {

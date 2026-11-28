@@ -227,7 +227,9 @@ de trainingenpagina van de club. Elk seizoen `seasonStart` en `holidays` bijwerk
 - **Zacht (kosten):** speeltijd zo gelijk mogelijk binnen de wedstrijd, en over het seizoen (wie vaak wissel was,
   is nu minder vaak wissel); niet meer dan ~helft van de periodes (`max(2, ceil(P/2))`, bij 2–4 periodes 2) dezelfde veldpositie
   per wedstrijd; seizoensbalans V:M:S volgens de formatie van de wedstrijd (2-1-2 → 2:1:2, 2-2-1 → 2:2:1);
-  `avoid`-posities vermijden (zwaar); wie vorige wedstrijd in P1 wissel was, begint nu niet als wissel;
+  `avoid`-posities vermijden (zwaar); wie `avoid`-linies heeft, verdeelt zijn seizoenstijd **gelijk over de overige linies**
+  (Bastiaan, geen spits → V:M = 50:50, niet de formatieverhouding 2:1) en wisselt per wedstrijd tussen die linies
+  (`W.VARIETY_AVOID`); spelers zonder `avoid` krijgen exact dezelfde schema's als voorheen (golden test); wie vorige wedstrijd in P1 wissel was, begint nu niet als wissel;
   liefst niet elke periode van positie wisselen (rust/continuïteit).
 
 ## Ontwikkelen & testen

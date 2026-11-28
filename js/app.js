@@ -2496,7 +2496,7 @@
           <li><b>Nooit twee keer achter elkaar wissel</b>, en de keeper is niet wissel in de periodes dat hij keept.</li>
           <li><b>Afwisseling:</b> niet meer dan 2 periodes op dezelfde plek, en over het seizoen ongeveer evenveel verdedigen, middenveld en aanvallen.</li>
           <li><b>Keepen eerlijk rond:</b> de app stelt voor wie het minst gekeept heeft.</li>
-          <li><b>“Liever niet”</b>-posities worden zoveel mogelijk vermeden.</li>
+          <li><b>“Liever niet”</b>-posities worden zoveel mogelijk vermeden. Wie bijvoorbeeld geen spits speelt, verdeelt zijn tijd <b>eerlijk over verdediging én middenveld</b>.</li>
           <li>Niet tevreden? <b>Ruil</b> spelers met twee tikken, <b>zet vast</b> wat goed is 🔒 en kies <b>🔀 Ander schema</b>.</li>
         </ul></details></div>
       <p class="footer-note">${esc(C().APP_NAME || 'JO10 Opstelling')} · v2</p>
