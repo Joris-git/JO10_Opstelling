@@ -83,6 +83,7 @@
     REPEAT: 80,     // per periode boven max ~helft (ceil(P/2)) op dezelfde veldpositie
     P1: 60,         // vorige wedstrijd begonnen als wissel en nu weer
     VARIETY: 30,    // ≥ 2 veldperiodes maar maar één soort positie
+    VARIETY_AVOID: 150, // idem voor wie 'liever niet'-posities heeft: die moet juist zijn overige linies afwisselen
     BAL: 5,         // seizoensbalans V:M:S volgens formatieverhouding (Huber-afwijking, dus begrensd effect per periode)
     CHANGE: 6,      // positiewissel tussen twee opeenvolgende veldperiodes (rust/continuïteit)
   };
@@ -257,7 +258,13 @@
       debt = Math.max(-DEBT_CLIP, Math.min(DEBT_CLIP, debt));
       let mask = 0;
       avoidOf(name).forEach(c => { mask |= 1 << IDX[c]; });
-      return { name, debt, p1: lastP1.has(name), hV: r ? r.V : 0, hM: r ? r.M : 0, hS: r ? r.S : 0, mask };
+      // Seizoensbalans: wie linies vermijdt (bv. Bastiaan geen spits), verdeelt zijn tijd GELIJK over de linies die
+      // overblijven (V/M → 50/50) in plaats van de formatieverhouding (die zou hem vooral laten verdedigen).
+      const allowed = ['V', 'M', 'S'].filter(c => !((mask >> IDX[c]) & 1));
+      const share = allowed.length && allowed.length < 3
+        ? { V: allowed.includes('V') ? 1 / allowed.length : 0, M: allowed.includes('M') ? 1 / allowed.length : 0, S: allowed.includes('S') ? 1 / allowed.length : 0 }
+        : SHARE;
+      return { name, debt, p1: lastP1.has(name), hV: r ? r.V : 0, hM: r ? r.M : 0, hS: r ? r.S : 0, mask, share, restricted: allowed.length < 3 };
     });
     function colCost(i, col) {
       const d = data[i];
@@ -278,9 +285,10 @@
       if (d.p1 && P > 0 && col[0] === WI) cost += W.P1;
       cost += W.REPEAT * (Math.max(0, cV - maxSame) + Math.max(0, cM - maxSame) + Math.max(0, cS - maxSame));
       const fieldN = cV + cM + cS;
-      if (fieldN >= 2 && (cV === fieldN || cM === fieldN || cS === fieldN)) cost += W.VARIETY;
+      if (fieldN >= 2 && (cV === fieldN || cM === fieldN || cS === fieldN)) cost += d.restricted ? W.VARIETY_AVOID : W.VARIETY;
       const tV = d.hV + cV, tM = d.hM + cM, tS = d.hS + cS, T = tV + tM + tS;
-      if (T > 0) cost += W.BAL * (huber(tV - SHARE.V * T) + huber(tM - SHARE.M * T) + huber(tS - SHARE.S * T));
+      const sh = d.share;
+      if (T > 0) cost += W.BAL * (huber(tV - sh.V * T) + huber(tM - sh.M * T) + huber(tS - sh.S * T));
       return cost;
     }
     return { data, colCost };
