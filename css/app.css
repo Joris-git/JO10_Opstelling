@@ -933,3 +933,4 @@ a.mrow { color: inherit; text-decoration: none; }
 .ctx--warn { display: block; background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
 .ctx--warn p { margin: 0 0 10px; }
 .ctx--warn .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.brand__logo--img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 0 0 2px rgba(255,255,255,.35); flex: none; }

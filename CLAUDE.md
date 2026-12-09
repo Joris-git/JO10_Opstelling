@@ -1,9 +1,11 @@
-# JO10 Opstelling — architectuur & contract
+# Wisselwijs (JO10 Opstelling) — architectuur & contract
 
 Webapp (statische site, geen build-stap) waarmee de trainer van een JO10-team per wedstrijd een eerlijk
 wisselschema maakt, live de wedstrijd begeleidt en het seizoen bijhoudt. Taal van de UI: **Nederlands**.
 Primair gebruik: **telefoon langs de lijn** (iPhone Safari), soms desktop.
 
+- Naam in de app: **Wisselwijs** (`Config.APP_NAME`). Icoon: `icons/icon.svg` (bron) + PNG's (180 apple-touch, 192, 512,
+  512 maskable, 32 favicon) en `manifest.webmanifest` (naam, kleuren, iconen voor "Zet op beginscherm").
 - `index.html` — app (v2). Laadt klassieke `<script>`-bestanden (geen ES-modules, zodat ook `file://` werkt).
 - `v1.html` — de oude app, ongewijzigd bewaard als terugvaloptie. Niet aanpassen.
 - Geen frameworks. Externe libs alleen via CDN met vaste versie: SheetJS `xlsx@0.18.5` (cdnjs),

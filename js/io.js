@@ -506,7 +506,7 @@
       y += cellH + L.GAP;
     }
     const height = y - L.GAP + L.PAD + L.FOOTER_H;
-    return { width, height, scale: 2, cols, rows: rowsN, formation, header, cells, footer: { y: height - L.FOOTER_H / 2 - 4, text: cfg().APP_NAME || 'JO10 Opstelling' } };
+    return { width, height, scale: 2, cols, rows: rowsN, formation, header, cells, footer: { y: height - L.FOOTER_H / 2 - 4, text: cfg().APP_NAME || 'Wisselwijs' } };
   }
 
   function roundRect(ctx, x, y, w, h, r) {

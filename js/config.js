@@ -3,7 +3,7 @@
   const JO10 = root.JO10 = root.JO10 || {};
 
   JO10.Config = {
-    APP_NAME: 'JO10 Opstelling',
+    APP_NAME: 'Wisselwijs',
     TEAM_NAME: 'JO10',
 
     // Standaard selectie (wordt gebruikt tot er een eigen selectie in de Store staat)
