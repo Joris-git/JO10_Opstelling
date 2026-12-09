@@ -7,7 +7,8 @@ Primair gebruik: **telefoon langs de lijn** (iPhone Safari), soms desktop.
 - Naam in de app: **Wisselwijs** (`Config.APP_NAME`). Icoon: `icons/icon.svg` (bron) + PNG's (180 apple-touch, 192, 512,
   512 maskable, 32 favicon) en `manifest.webmanifest` (naam, kleuren, iconen voor "Zet op beginscherm").
 - `index.html` — app (v2). Laadt klassieke `<script>`-bestanden (geen ES-modules, zodat ook `file://` werkt).
-- `v1.html` — de oude app, ongewijzigd bewaard als terugvaloptie. Niet aanpassen.
+- `v1.html` — de oude app, ongewijzigd bewaard. Niet aanpassen. Leest de oude open paden en werkt dus **niet meer** zodra
+  de eindregels (`database.rules.json`, stap 3 van `BEVEILIGING.md`) gepubliceerd zijn; de link ernaar staat niet meer in de app.
 - Geen frameworks. Externe libs alleen via CDN met vaste versie: SheetJS `xlsx@0.18.5` (cdnjs),
   Firebase compat `10.12.2` (jsdelivr). De app moet blijven werken als Firebase/CDN niet laadt (offline).
 
@@ -25,15 +26,51 @@ Primair gebruik: **telefoon langs de lijn** (iPhone Safari), soms desktop.
 | `js/tour.js` + `css/tour.css` | Rondleiding door de app (7 veegbare kaartjes) + pure beslislogica wanneer tonen | `JO10.Tour` |
 | `js/app.js` + `css/app.css` | UI-shell, schermen, state, rendering | `JO10.App` |
 | `test/*.test.js` | `node --test test/*.test.js` — unit tests voor scheduler/store/io-logica | |
+| `database.rules.stap1.json` / `database.rules.json` | Firebase-regels: overgang (oude paden nog open) / eind (oude paden dicht). Handmatig in de console plakken | |
+| `BEVEILIGING.md` | Stappenplan (NL) voor de trainer: regels publiceren, beveiliging aanzetten, oude plek dicht, opruimen | |
 
 Elk JS-bestand is een IIFE: `(function(root){ const JO10 = root.JO10 = root.JO10 || {}; ... })(typeof window!=='undefined'?window:globalThis);`
 en exporteert via `module.exports` als `module` bestaat (voor Node-tests). Laadvolgorde in `index.html`:
 config → scheduler → store → io → fixtures → live → tour → app.
 
+## Beveiliging: geheime teamlink (geen accounts)
+
+De Firebase-config staat in de openbare code, dus de database-regels zijn de enige bescherming.
+- **Teamsleutel** = 24 willekeurige tekens `[A-Za-z0-9]` (`crypto.getRandomValues`, `Store.newTeamKey`), per toestel in
+  localStorage `jo10_teamkey_v1` (`Config.LS_KEY`). **Teamlink** = `<app-adres>#k=<sleutel>` (`Config.teamLink`); de hash gaat
+  niet mee naar servers/Referer. Bij het laden vangt `App` een `#k=` op (`Store.useKey`) en haalt hem meteen uit de adresbalk
+  (`history.replaceState`); delen kan via de app (Team → 🔒 Beveiliging / Tweede trainer uitnodigen).
+- **Paden** (`Config.fbPaths(key)`): met sleutel `t/{sleutel}/matches` (zelfde **array** als vroeger, zelfde merge/transactie-logica)
+  en `t/{sleutel}/squad`; zonder sleutel de oude open paden `jo10_matches`/`jo10_squad`. Met sleutel raakt de Store de oude
+  paden **nooit** aan. Marker `jo10_meta/moved = true` op de oude plek = de gegevens zijn verhuisd.
+- **Zonder sleutel**: eerst `jo10_meta/moved` lezen (niet leesbaar = niet verhuisd), pas daarna schrijven. `moved` true of
+  oude paden PERMISSION_DENIED → Store **op slot** (`getStatus() === 'locked'`, `needsKey()`, `lockReason()`
+  'moved'|'denied'|'unknown'): geen sync, lokale cache + ops blijven bewaard. App toont dan schermvullend "Deze app is beveiligd"
+  met plakveld (link of kale sleutel), rest van de pagina `inert`.
+- **Met sleutel**: eerst `t/{sleutel}/squad` lezen; bestaat die niet → onbekend team → niets verwerken/schrijven (geen lege
+  selectie zaaien onder een verkeerde sleutel). `useKey` zet dan de vorige toestand terug.
+- **Sleutelwissel** (link geopend/geplakt op een toestel met oude cache): `meta.scope`/`meta.squadScope` ≠ sleutel →
+  openstaande ops van vóór de wissel alleen doorzetten als ze nieuwer zijn dan de serverversie (`updatedAt`); oude
+  verwijderingen vervallen; een verouderde lokale versie gaat naar de prullenbak (reden `oud`). Lokale selectiewijziging
+  idem (alleen als `squad.updatedAt` nieuwer is). Records die op de oude server stonden (`known`) maar niet op de nieuwe →
+  prullenbak (zoals altijd).
+- **Migratie** `Store.enableSecurity()` (Team → 🔒 Beveiliging → "Beveiliging aanzetten", eenmalig, hoofdtrainer): verse
+  `get()` van beide oude paden + openstaande lokale ops (`applyOps`) → controle tegen een spiegel van de regels
+  (`checkTeamData`, NL-melding per wedstrijd) → één multi-path `update()` naar `t/{sleutel}/…` → teruglezen en vergelijken
+  (ids + spelers) → sleutel bewaren → sync omzetten → marker zetten. Tijdens de migratie geen flush naar de oude plek.
+  Oude gegevens worden nooit automatisch verwijderd. Fout → niets veranderd (`err.code` NOT_READY|RULES|DATA|VERIFY|TIMEOUT).
+- **Regels**: `database.rules.stap1.json` (overgang: oude paden open zoals voorheen) en `database.rules.json` (eind: oude paden
+  dicht). Beide: root en `t` niet leesbaar (sleutels niet op te vragen), `t/$key` alleen met `$key` ~ `/^[A-Za-z0-9]{20,64}$/`,
+  elke write moet `t/$key/squad` laten bestaan (team niet in één keer te wissen), validatie per veld (datum `JJJJ-MM-DD` of
+  leeg, string-lengtes, max. 1000 wedstrijden/100 spelers, geen onbekende objecten), `jo10_meta` leesbaar en `moved` alleen
+  `true`. Wijzig je velden in Match/Squad, pas dan óók de regels én `Store.checkTeamData` aan.
+- Getest met de officiële RTDB-emulator (`firebase-database-emulator-v4.11.2.jar`, `java -jar … --port 9123`; regels via
+  `PUT /.settings/rules.json?ns=…` met `Authorization: Bearer owner`) en de echte compat SDK; die tests staan niet in de repo.
+
 ## Datamodel (compatibel met v1 — NIET breken)
 
-Firebase-pad `jo10_matches` en localStorage `jo10_matches_v1` bevatten een **array** van wedstrijden.
-v1.html leest/schrijft dezelfde array, dus bestaande velden behouden hun betekenis; nieuwe velden zijn optioneel.
+Firebase-pad `t/{sleutel}/matches` (vóór de beveiliging: `jo10_matches`) en localStorage `jo10_matches_v1` bevatten een
+**array** van wedstrijden. Bestaande velden behouden hun betekenis; nieuwe velden zijn optioneel.
 
 ```js
 Match = {
@@ -64,7 +101,7 @@ naam telt daarom alleen als `updatedAt` echt nieuwer is (`Store.diffByOthers`).
 Oude records kunnen `subs` i.p.v. `wissels` hebben en `score` kan `undefined` zijn — altijd defensief lezen
 (`Store.normalizeMatch` doet dit).
 
-Firebase-pad `jo10_squad` (nieuw) en localStorage `jo10_squad_v2`:
+Firebase-pad `t/{sleutel}/squad` (vóór de beveiliging: `jo10_squad`) en localStorage `jo10_squad_v2`:
 ```js
 Squad = {
   players: [ { name: string, active: boolean, avoid: ['K'|'V'|'M'|'S'], aliases: [string] } ],
@@ -128,6 +165,13 @@ getMe() → naam|'' ; setMe(naam) → NL-foutmelding|null      // trainer van di
 addTrainer({ name, role }) → Promise<Squad>                // zie Squad.trainers
 lineupSig(match) → string                                  // opstelling zonder uitslag/doelpunten/tijdstempels
 diffByOthers(prevMatches, nextMatches, me) → [{ kind: 'new'|'lineup'|'score'|'other'|'deleted', id, by, match }]
+// beveiliging (zie "Beveiliging")
+getStatus() → … | 'locked' ; needsKey() → bool ; lockReason() → 'moved'|'denied'|'unknown'|null
+getKey() → sleutel|'' ; parseKey(linkOfSleutel) → sleutel|null ; newTeamKey() → string
+useKey(linkOfSleutel) → Promise<{ ok, state: 'ok'|'same'|'timeout'|'invalid'|'unknown'|'denied', error? }>
+canEnableSecurity() → { ok, reason: null|'on'|'locked'|'offline'|'denied'|'syncing' }
+enableSecurity() → Promise<{ key, matches, players, markerOk }>   // migratie
+checkTeamData(matches, squad) → [NL-melding]                    // spiegel van de validatieregels
 ```
 Spelersnamen mogen geen `. # $ / [ ]` bevatten (Firebase-sleutels); Store/UI valideren dit.
 Een wedstrijd zonder periodes wordt niet naar Firebase geschreven (v1 crasht op lege `periodes`).
@@ -159,6 +203,9 @@ Owner van de DOM-shell en navigatie. Schermen (tabbalk, 5 tabs): `start` (🏠 S
   volgende training), laatste 5 gespeelde wedstrijden, trainers ("Samen coachen").
 - Opstarten: nieuwe sessie (sessionStorage `jo10_session_v2` leeg) → Start, of Live als daar een wedstrijd loopt; herladen in
   dezelfde sessie → laatste scherm (`jo10_ui_v2`).
+- Team-tab: kaart **🔒 Beveiliging** (niet beveiligd → "Beveiliging aanzetten" met uitleg-sheet en daarna de teamlink met
+  delen/WhatsApp/kopiëren en de waarschuwing "Bewaar deze link…"; beveiligd → Teamlink delen/kopiëren). Op slot →
+  `#lock-root` (z-index boven sheets, onder toasts); een daardoor onderbroken rondleiding gaat na de teamlink alsnog open.
 
 ### Oude wedstrijd niet per ongeluk voortzetten
 Bovenaan het Wedstrijd-scherm staat een contextbalk (`#w-context`): welke wedstrijd je voorbereidt, datum, status
@@ -170,9 +217,10 @@ Seizoen → "Bewerk opstelling" = vastgepind (`draft.pinnedUntil`, 6 uur) met ge
 **Sluiten**. "＋ Nieuw" start bij de volgende kalenderwedstrijd.
 
 ### Twee trainers (samen coachen)
-Geen accounts: iedereen met de app-link deelt dezelfde gegevens. Per toestel vraagt de app één keer "Wie ben jij?" (kies een
+Geen accounts: iedereen met de teamlink deelt dezelfde gegevens. Per toestel vraagt de app één keer "Wie ben jij?" (kies een
 bestaande trainer of typ een naam; Team → Trainers om te wijzigen). Team → Trainers: lijst, rol, toevoegen/verwijderen en
-"📲 Tweede trainer uitnodigen" (app-URL delen via deelmenu, WhatsApp of kopiëren).
+"📲 Tweede trainer uitnodigen" (de teamlink mét sleutel delen via deelmenu, WhatsApp of kopiëren; zonder sleutel het kale
+app-adres met de melding dat de beveiliging nog niet aan staat).
 - Toeschrijving "door Mark · 10:32" in wedstrijdrijen, detail, Start en editor.
 - Remote wijziging (Store `onChange`) → `Store.diffByOthers` → toast ("Mark heeft de opstelling tegen PVC aangepast").
 - Editor met een opgeslagen wedstrijd: zonder eigen wijzigingen volgt het concept de nieuwste versie; met eigen wijzigingen
@@ -242,5 +290,9 @@ de trainingenpagina van de club. Elk seizoen `seasonStart` en `holidays` bijwerk
 
 ## Bekende beperkingen
 - Firebase bewaart geen lege arrays: bij precies 6 spelers komt `wissels: []` terug als ontbrekend veld. v2 leest dat
-  defensief; v1.html crasht daarop (bestond al in v1 bij eigen 6-spelerswedstrijden). v1 is alleen nog terugvaloptie.
+  defensief; v1.html crasht daarop. v1 werkt na de eindregels sowieso niet meer.
+- Beveiliging = capability-link: wie de teamlink heeft, kan alles (ook alle wedstrijden overschrijven). Een nieuwe sleutel
+  maken kan alleen via de console (zie `BEVEILIGING.md`). Een iPhone-beginscherm-app heeft eigen opslag: daar de link één keer plakken.
+- Wat een toestel zonder sleutel ná de migratie nog met een oude app-versie naar de oude plek schrijft (tot de eindregels
+  gepubliceerd zijn), komt niet op de nieuwe plek. Daarom de eindregels kort na de migratie publiceren.
 - Echte Firebase-sync en de CDN's zijn in de ontwikkelcontainer niet bereikbaar; die paden zijn met fakes getest.

@@ -14,6 +14,15 @@
 // Van elke openstaande put staat een kopie in `jo10_sync_v2` (meta.pending), omdat v1.html `jo10_matches_v1`
 // op hetzelfde toestel kan overschrijven. Wat door sync of verwijderen lokaal verdwijnt, gaat eerst naar een
 // lokale prullenbak (`jo10_trash_v2`, max. 200) — zie getTrash()/restoreFromTrash().
+//
+// Beveiliging (teamsleutel, zie BEVEILIGING.md): met een sleutel op dit toestel (localStorage `jo10_teamkey_v1`) leest en
+// schrijft de Store ALLEEN `t/{sleutel}/matches` (zelfde array) en `t/{sleutel}/squad`; de oude open paden worden dan nooit
+// meer aangeraakt. Zonder sleutel werkt alles zoals vroeger op `jo10_matches`/`jo10_squad`, maar pas nadat de marker
+// `jo10_meta/moved` gelezen is. Is die true, of weigeren de eindregels (database.rules.json) de oude paden, dan gaat de Store op slot
+// (status 'locked', needsKey()) en schrijft niets meer. enableSecurity() verhuist de gegevens eenmalig (migratie).
+// Wisselt de sleutel (link geopend/geplakt), dan worden openstaande lokale ops van vóór die wissel alleen doorgezet als ze
+// nieuwer zijn dan de serverversie (meta.scope ≠ sleutel → reconcileOps): oude verwijderingen worden niet doorgezet,
+// een verouderde lokale versie gaat naar de prullenbak (reden 'oud').
 (function (root) {
   const JO10 = root.JO10 = root.JO10 || {};
 
@@ -23,7 +32,7 @@
     return {};
   }
 
-  const LS_META = 'jo10_sync_v2';   // { known: [id], ops: { [id]: 'put'|'del' }, pending: { [id]: rec }, quarantine: { [id]: reden }, squadDirty, pendingTrainers: [trainer] }
+  const LS_META = 'jo10_sync_v2';   // { known: [id], ops: { [id]: 'put'|'del' }, pending: { [id]: rec }, quarantine: { [id]: reden }, squadDirty, pendingTrainers: [trainer], scope: sleutel|'', squadScope: sleutel|'' }
   const LS_TRASH = 'jo10_trash_v2'; // [{ match, removedAt, reason: 'deleted'|'remote' }]
   const TRASH_MAX = 200;
   const BAD_KEY_CHARS = /[.#$\/\[\]\u0000-\u001f\u007f]/;   // Firebase-sleutels mogen dit niet bevatten
@@ -50,6 +59,8 @@
   function debounceMs() { return 'debounceMs' in envOverride ? envOverride.debounceMs : 50; }
   function flushTimeoutMs() { return 'flushTimeoutMs' in envOverride ? envOverride.flushTimeoutMs : 4000; }
   function backoffBaseMs() { return 'backoffMs' in envOverride ? envOverride.backoffMs : 2000; }
+  function keyWaitMs() { return 'keyWaitMs' in envOverride ? envOverride.keyWaitMs : 8000; }
+  function migrateTimeoutMs() { return 'migrateTimeoutMs' in envOverride ? envOverride.migrateTimeoutMs : 20000; }
 
   // ── helpers ────────────────────────────────────────────────────────────────
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -138,6 +149,116 @@
     }
     return null;
   }
+  // Zoals Firebase opslaat: null/undefined, lege arrays en lege objecten verdwijnen.
+  function fbNorm(v) {
+    if (v === undefined || v === null) return null;
+    if (Array.isArray(v)) {
+      const o = {}; v.forEach((x, i) => { const y = fbNorm(x); if (y !== null) o[i] = y; });
+      return Object.keys(o).length ? o : null;
+    }
+    if (isObj(v)) {
+      const o = {}; Object.keys(v).forEach(k => { const y = fbNorm(v[k]); if (y !== null) o[k] = y; });
+      return Object.keys(o).length ? o : null;
+    }
+    return typeof v === 'number' && !isFinite(v) ? null : v;
+  }
+  // Spiegel van de validatie in database.rules.json (t/$key/matches en t/$key/squad), zodat de migratie vooraf
+  // precies kan zeggen wélke wedstrijd geweigerd zou worden (de regels zelf geven alleen "permission denied").
+  // → [NL-melding]; leeg = in orde.
+  function checkTeamData(matches, squad) {
+    const out = [];
+    const isStr = (v, max, min) => typeof v === 'string' && v.length <= max && v.length >= (min || 0);
+    const prim = v => typeof v === 'boolean' || typeof v === 'number' || isStr(v, 200);
+    const idx = (k, digits) => new RegExp(`^[0-9]{1,${digits}}$`).test(k);
+    const strList = (v, max) => isObj(v) && Object.keys(v).every(k => idx(k, 2) && isStr(v[k], max));
+    const M = fbNorm(clone(toArray(matches))) || {};
+    Object.keys(M).forEach(i => {
+      const m = M[i];
+      const label = isObj(m) ? `${m.tegenstander || m.titel || 'wedstrijd'}${m.datum ? ` (${m.datum})` : ''}` : `record ${i}`;
+      const bad = why => out.push(`${label}: ${why}`);
+      if (!idx(i, 3)) return bad('meer dan 1000 wedstrijden');
+      if (!isObj(m)) return bad('geen geldige wedstrijd');
+      if (!isObj(m.periodes)) return bad('geen periodes');
+      Object.keys(m).forEach(f => {
+        const v = m[f];
+        switch (f) {
+          case 'id': if (!(typeof v === 'number' || isStr(v, 40, 1))) bad('ongeldig id'); break;
+          case 'datum': if (!(typeof v === 'string' && /^([0-9]{4}-[0-9]{2}-[0-9]{2})?$/.test(v))) bad(`datum "${v}" is niet JJJJ-MM-DD`); break;
+          case 'titel': if (!isStr(v, 300)) bad('titel te lang'); break;
+          case 'tegenstander': if (!isStr(v, 200)) bad('tegenstander te lang'); break;
+          case 'thuisUit': case 'formatie': if (!isStr(v, 10)) bad(`ongeldig veld ${f}`); break;
+          case 'notitie': if (!isStr(v, 2000)) bad('notitie langer dan 2000 tekens'); break;
+          case 'createdBy': case 'updatedBy': if (!isStr(v, 40)) bad(`ongeldig veld ${f}`); break;
+          case 'v': case 'createdAt': case 'updatedAt': if (typeof v !== 'number') bad(`ongeldig veld ${f}`); break;
+          case 'score': {
+            const ok = x => typeof x === 'number' || isStr(x, 5);
+            if (!isObj(v) || !ok(v.home) || !ok(v.away) || !Object.keys(v).every(k => k === 'home' || k === 'away' || prim(v[k]))) bad('ongeldige uitslag');
+            break;
+          }
+          case 'periodes':
+            Object.keys(v).forEach(p => {
+              const per = v[p];
+              if (!idx(p, 2) || !isObj(per)) { bad(`periode ${+p + 1} ongeldig`); return; }
+              Object.keys(per).forEach(pf => {
+                const pv = per[pf];
+                if (pf === 'posities') { if (!isObj(pv) || !Object.keys(pv).every(n => n.length <= 100 && isStr(pv[n], 20, 1))) bad(`periode ${+p + 1}: ongeldige posities`); }
+                else if (pf === 'wissels' || pf === 'subs') { if (!strList(pv, 100)) bad(`periode ${+p + 1}: ongeldige wissels`); }
+                else if (!prim(pv)) bad(`periode ${+p + 1}: onbekend veld ${pf}`);
+              });
+            });
+            break;
+          case 'aanwezig': case 'keepers': if (!strList(v, 100)) bad(`ongeldige lijst ${f}`); break;
+          case 'goals':
+            if (!isObj(v) || !Object.keys(v).every(g => idx(g, 3) && isObj(v[g]) && Object.keys(v[g]).every(gf => {
+              const gv = v[g][gf];
+              return gf === 'team' ? isStr(gv, 10) : gf === 'minute' ? typeof gv === 'number' : gf === 'by' ? isStr(gv, 100) : prim(gv);
+            }))) bad('ongeldige doelpunten');
+            break;
+          case 'format':
+            if (!isObj(v) || !Object.keys(v).every(k => (k === 'formation'
+              ? isObj(v[k]) && Object.keys(v[k]).every(pos => /^[KVMS]$/.test(pos) && typeof v[k][pos] === 'number' && v[k][pos] >= 0 && v[k][pos] <= 20)
+              : prim(v[k])))) bad('ongeldige formatie');
+            break;
+          default: if (!prim(v)) bad(`onbekend veld ${f}`);
+        }
+      });
+    });
+    const sq = fbNorm(clone(squad));
+    const sbad = why => out.push(`selectie: ${why}`);
+    if (!isObj(sq) || !isObj(sq.settings)) sbad('instellingen ontbreken');
+    else {
+      Object.keys(sq).forEach(f => {
+        const v = sq[f];
+        if (f === 'players') {
+          if (!isObj(v)) return sbad('ongeldige spelerslijst');
+          Object.keys(v).forEach(i => {
+            const p = v[i];
+            if (!idx(i, 2)) return sbad('meer dan 100 spelers');
+            if (!isObj(p) || !isStr(p.name, 40, 1)) return sbad(`speler ${+i + 1}: naam ontbreekt of is te lang`);
+            Object.keys(p).forEach(pf => {
+              const pv = p[pf];
+              const ok = pf === 'name' ? true : pf === 'active' ? typeof pv === 'boolean'
+                : pf === 'avoid' ? isObj(pv) && Object.keys(pv).every(j => /^[0-9]$/.test(j) && typeof pv[j] === 'string' && /^[KVMSkvms]$/.test(pv[j]))
+                  : pf === 'aliases' ? strList(pv, 40) : prim(pv);
+              if (!ok) sbad(`${p.name}: ongeldig veld ${pf}`);
+            });
+          });
+        } else if (f === 'settings') {
+          Object.keys(v).forEach(k => {
+            const x = v[k];
+            const ok = k === 'periods' ? typeof x === 'number' && x >= 1 && x <= 20 : k === 'minutes' ? typeof x === 'number' && x > 0 && x <= 300 : prim(x);
+            if (!ok) sbad(`ongeldige instelling ${k}`);
+          });
+        } else if (f === 'trainers') {
+          if (!isObj(v) || !Object.keys(v).every(i => idx(i, 2) && isObj(v[i]) && isStr(v[i].name, 40, 1) &&
+            Object.keys(v[i]).every(tf => tf === 'name' || (tf === 'role' ? isStr(v[i][tf], 20) : prim(v[i][tf]))))) sbad('ongeldige trainerslijst');
+        } else if (f === 'updatedAt') { if (typeof v !== 'number') sbad('ongeldig updatedAt'); }
+        else if (!prim(v)) sbad(`onbekend veld ${f}`);
+      });
+    }
+    return out;
+  }
+
   // Reden waarom een (genormaliseerde) wedstrijd niet gesynchroniseerd mag worden, of null.
   function matchProblem(m) {
     if (!m.periodes.length) return 'Wedstrijd zonder periodes kan niet opgeslagen worden';
@@ -348,7 +469,7 @@
       raw: [],                 // wedstrijden zoals opgeslagen (niet genormaliseerd, met alle onbekende velden)
       squad: null,             // genormaliseerde squad of null (→ default)
       squadDenied: false,
-      meta: { known: [], ops: {}, pending: {}, quarantine: {}, squadDirty: false, pendingTrainers: [] },
+      meta: { known: [], ops: {}, pending: {}, quarantine: {}, squadDirty: false, pendingTrainers: [], scope: '', squadScope: '' },
       revs: {}, rev: 0,
       status: 'offline',
       statusCbs: statusCbs || [],
@@ -365,6 +486,14 @@
       retryTimer: null,
       changeTimer: null,
       flushChain: Promise.resolve(),
+      // beveiliging
+      key: '',                 // teamsleutel van dit toestel ('' = oude, open paden)
+      gotMeta: false,          // zonder sleutel: marker jo10_meta/moved gelezen (of niet leesbaar) → pas dan schrijven
+      locked: null,            // null | 'moved' | 'denied' | 'unknown' → needsKey()
+      teamOk: false,           // met sleutel: t/{sleutel}/squad bestaat (team bekend) → pas dan verwerken/schrijven
+      buffered: null,          // { val } matches-snapshot die binnenkwam vóór teamOk
+      migrating: false,
+      keyWaiters: [],
     };
   }
   let S = freshState();
@@ -378,6 +507,16 @@
   }
   function persistMatches() { writeJSON(cfg().LS_MATCHES || 'jo10_matches_v1', S.raw); }
   function persistMeta() { writeJSON(LS_META, S.meta); }
+  function lsKeyName() { return cfg().LS_KEY || 'jo10_teamkey_v1'; }
+  function keyRe() { return cfg().KEY_RE || /^[A-Za-z0-9]{20,64}$/; }
+  function readKey() {
+    let v = null;
+    try { v = envLS().getItem(lsKeyName()); } catch (e) { v = null; }
+    return v && keyRe().test(v) ? v : '';
+  }
+  function writeKey(key) {
+    try { if (key) envLS().setItem(lsKeyName(), key); else envLS().removeItem(lsKeyName()); } catch (e) { /* privémodus */ }
+  }
 
   function setStatus(st) {
     if (S.status === st) return;
@@ -391,6 +530,7 @@
     return Object.keys(ops).filter(k => ops[k] === 'del' || local[k] || S.meta.pending[k]).length;
   }
   function settleStatus() {
+    if (S.locked) return setStatus('locked');
     if (!S.refs) return setStatus('offline');
     if (!S.connected) return setStatus('offline');
     if (S.matchesDenied || S.syncError) return setStatus('error');
@@ -452,6 +592,8 @@
         quarantine: isObj(meta.quarantine) ? meta.quarantine : {},
         squadDirty: !!meta.squadDirty,
         pendingTrainers: normalizeTrainers(meta.pendingTrainers),
+        scope: typeof meta.scope === 'string' ? meta.scope : '',            // ontbreekt = oude paden
+        squadScope: typeof meta.squadScope === 'string' ? meta.squadScope : '',
       };
       // Openstaande records terugzetten als v1.html (of een volle quota) de gedeelde cache heeft overschreven.
       Object.keys(S.meta.pending).forEach(k => {
@@ -464,15 +606,36 @@
     } else {
       // Eerste start van v2 op dit toestel: neem aan dat de cache van de server kwam (geen wederopstanding).
       // Wat daarna bij de eerste snapshot wegvalt, gaat naar de prullenbak.
-      S.meta = { known: S.raw.map(keyOf).filter(k => k !== null), ops: {}, pending: {}, quarantine: {}, squadDirty: false, pendingTrainers: [] };
+      S.meta = { known: S.raw.map(keyOf).filter(k => k !== null), ops: {}, pending: {}, quarantine: {}, squadDirty: false, pendingTrainers: [], scope: S.key, squadScope: S.key };
     }
     Object.keys(S.meta.ops).forEach(bumpRev);
   }
 
   // ── remote → lokaal ───────────────────────────────────────────────────────
+  // Sleutel gewisseld (link geopend/geplakt): openstaande ops van vóór de wissel alleen doorzetten als ze nieuwer zijn
+  // dan de serverversie. Oude verwijderingen vervallen (gegevens gaan voor); een verouderde lokale versie → prullenbak.
+  function reconcileOps(remote) {
+    const R = {};
+    remote.forEach(r => { const k = keyOf(r); if (k !== null) R[k] = r; });
+    const local = localByKey();
+    const stale = [];
+    Object.keys(S.meta.ops).forEach(k => {
+      if (S.meta.ops[k] === 'del') { delete S.meta.ops[k]; return; }
+      const rec = local[k] || S.meta.pending[k];
+      const r = R[k];
+      if (rec && r && (toNum(r.updatedAt) || 0) >= (toNum(rec.updatedAt) || 0)) {
+        delete S.meta.ops[k]; delete S.meta.pending[k];
+        if (!same(fbNorm(rec), fbNorm(r))) stale.push(rec);
+      }
+    });
+    addToTrash(stale, 'oud');
+  }
+
   function handleRemote(val) {
+    if (S.key && !S.teamOk) { S.buffered = { val }; return; }   // eerst weten of dit team bestaat
     S.gotRemote = true;
     const remote = toArray(val);
+    if ((S.meta.scope || '') !== S.key) { reconcileOps(remote); S.meta.scope = S.key; }
     const ops = S.meta.ops;
     const local = localByKey();
     Object.keys(S.meta.pending).forEach(k => { if (!local[k]) local[k] = S.meta.pending[k]; });
@@ -510,7 +673,10 @@
   // ── lokaal → remote ───────────────────────────────────────────────────────
   // Pas versturen na de eerste remote snapshot: dan heeft de SDK de actuele waarde in cache en draait de
   // transactie niet eerst op een `null`-gok (die lokaal even een bijna lege lijst zou tonen).
-  function canFlush() { return !!(S.refs && S.connected && S.gotRemote && !S.matchesDenied && !S.blocked); }
+  function canFlush() {
+    return !!(S.refs && S.connected && S.gotRemote && !S.matchesDenied && !S.blocked && !S.locked && !S.migrating &&
+      (S.key ? S.teamOk : S.gotMeta));
+  }
 
   // Na een transactiefout niet meteen opnieuw (de SDK vuurt tentative+revert value-events → anders een lus);
   // wachten met groeiende vertraging, of tot herverbinden.
@@ -591,7 +757,7 @@
 
   function pushSquad() {
     if (S.squadDenied) { S.meta.squadDirty = false; persistMeta(); return; }
-    if (!S.refs || !S.connected || !S.squad) return;
+    if (!S.refs || !S.connected || !S.squad || S.locked || S.migrating || !(S.key ? S.teamOk : S.gotMeta)) return;
     const refs = S.refs;
     const data = clone(S.squad);
     const sent = JSON.stringify(data);
@@ -606,6 +772,22 @@
   }
 
   function handleRemoteSquad(val) {
+    if (S.key && !S.teamOk) {
+      // Met sleutel: bestaat dit team? (de migratie schrijft altijd een selectie; de regels houden die verplicht)
+      if (!isObj(val)) { lock('unknown'); resolveKeyWaiters('unknown'); return; }
+      S.teamOk = true;
+      if ((S.meta.squadScope || '') !== S.key) {
+        // Lokale selectiewijziging van vóór de sleutelwissel alleen doorzetten als die nieuwer is dan de server.
+        if (S.meta.squadDirty && !(S.squad && (toNum(S.squad.updatedAt) || 0) > (toNum(val.updatedAt) || 0))) S.meta.squadDirty = false;
+        S.meta.squadScope = S.key;
+        persistMeta();
+      }
+      resolveKeyWaiters('ok');
+      handleRemoteSquad(val);
+      if (S.buffered) { const b = S.buffered; S.buffered = null; handleRemote(b.val); }
+      settleStatus();
+      return;
+    }
     S.gotRemoteSquad = true;
     if (isObj(val) && val.players !== undefined) {
       if (S.meta.squadDirty) { pushSquad(); return; }   // lokale wijziging nog niet bevestigd → lokaal wint
@@ -640,7 +822,7 @@
     const refs = S.refs;
     S.refs = null;
     if (!refs) return;
-    ['matches', 'squad', 'connected'].forEach(k => {
+    ['matches', 'squad', 'connected', 'moved'].forEach(k => {
       try { if (refs[k] && refs[k].off) refs[k].off('value', refs.handlers[k]); } catch (e) { /* ignore */ }
     });
   }
@@ -656,14 +838,31 @@
       const C = cfg();
       if (typeof fb.initializeApp === 'function' && (!fb.apps || !fb.apps.length)) fb.initializeApp(C.FIREBASE);
       const db = fb.database();
+      const paths = typeof C.fbPaths === 'function' ? C.fbPaths(S.key)
+        : { matches: C.FB_MATCHES || 'jo10_matches', squad: C.FB_SQUAD || 'jo10_squad' };
       const refs = {
-        matches: db.ref(C.FB_MATCHES || 'jo10_matches'),
-        squad: db.ref(C.FB_SQUAD || 'jo10_squad'),
+        db,
+        key: S.key,
+        matches: db.ref(paths.matches),
+        squad: db.ref(paths.squad),
         connected: db.ref('.info/connected'),
+        moved: S.key ? null : db.ref(C.FB_MOVED || 'jo10_meta/moved'),
         handlers: {},
       };
       S.refs = refs;
       setStatus('syncing');
+      // Zonder sleutel: eerst de verhuismarker lezen. Niet leesbaar (oude regels) = niet verhuisd.
+      if (refs.moved) {
+        const metaSeen = moved => {
+          if (S.refs !== refs) return;
+          S.gotMeta = true;
+          if (moved) { lock('moved'); return; }
+          settleStatus();
+          if (S.connected) { flush(); if (S.meta.squadDirty) pushSquad(); }
+        };
+        refs.handlers.moved = snap => metaSeen(!!(snap && snap.val() === true));
+        refs.moved.on('value', refs.handlers.moved, () => metaSeen(false));
+      }
       refs.handlers.connected = snap => {
         if (S.refs !== refs) return;
         S.connected = !!(snap && snap.val());
@@ -679,13 +878,18 @@
       refs.connected.on('value', refs.handlers.connected, () => {});
       refs.matches.on('value', refs.handlers.matches, err => {
         if (S.refs !== refs) return;
+        // Oude paden dicht (eindregels database.rules.json) en geen sleutel → de app is beveiligd: om de teamlink vragen.
+        if (!S.key && isPermissionError(err)) { lock('denied'); return; }
         S.matchesDenied = true;
         setStatus('error');
-        if (typeof console !== 'undefined') console.warn('[Store] jo10_matches niet leesbaar', err && err.message);
+        resolveKeyWaiters('denied');
+        if (typeof console !== 'undefined') console.warn('[Store] wedstrijden niet leesbaar', err && err.message);
       });
       refs.squad.on('value', refs.handlers.squad, () => {
-        // Database-rules staan jo10_squad mogelijk niet toe → stil terugvallen op localStorage/default.
-        if (S.refs === refs) S.squadDenied = true;
+        // Database-rules staan de selectie mogelijk niet toe → stil terugvallen op localStorage/default.
+        if (S.refs !== refs) return;
+        S.squadDenied = true;
+        if (S.key && !S.teamOk) resolveKeyWaiters('denied');
       });
     } catch (e) {
       teardown();
@@ -717,9 +921,214 @@
     if (S.fbWait) clearInterval(S.fbWait);
     S = freshState(S.statusCbs);
     S.onChange = opts.onChange || null;
+    S.key = readKey();
     loadCache();
     startSync();
     return Promise.resolve();
+  }
+
+  // ── beveiliging: sleutel, slot, migratie ──────────────────────────────────
+  // Op slot: geen sync meer (refs weg), lokale cache en openstaande ops blijven bewaard voor na de sleutel.
+  function lock(reason) {
+    S.locked = reason;
+    teardown();
+    S.connected = false;
+    persistMeta();
+    setStatus('locked');
+    resolveKeyWaiters(reason === 'unknown' ? 'unknown' : 'denied');
+  }
+  function resolveKeyWaiters(state) {
+    const w = S.keyWaiters; S.keyWaiters = [];
+    w.forEach(fn => { try { fn(state); } catch (e) { /* ignore */ } });
+  }
+  function waitTeam() {
+    if (!S.key) return Promise.resolve('none');
+    if (S.teamOk) return Promise.resolve('ok');
+    if (S.locked === 'unknown') return Promise.resolve('unknown');
+    return new Promise(resolve => {
+      let done = false;
+      const finish = st => { if (!done) { done = true; resolve(st); } };
+      S.keyWaiters.push(finish);
+      setTimeout(() => finish('timeout'), keyWaitMs());
+    });
+  }
+  // Sync opnieuw starten op de paden van deze sleutel ('' = oude paden). Lokale cache/ops blijven.
+  function switchKey(key) {
+    teardown();
+    if (S.fbWait) { clearInterval(S.fbWait); S.fbWait = null; }
+    resolveKeyWaiters('timeout');
+    S.key = key || '';
+    writeKey(S.key);
+    Object.assign(S, {
+      locked: null, teamOk: false, gotMeta: false, gotRemote: false, gotRemoteSquad: false, matchesDenied: false,
+      squadDenied: false, connected: false, syncError: null, buffered: null, backoffMs: 0,
+    });
+    unblock();
+    startSync();
+  }
+  function newTeamKey() {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const len = cfg().KEY_LENGTH || 24;
+    let c = root.crypto;
+    if ((!c || !c.getRandomValues) && typeof require === 'function') { try { c = require('crypto').webcrypto; } catch (e) { c = null; } }
+    if (!c || typeof c.getRandomValues !== 'function') throw new Error('Dit apparaat kan geen veilige sleutel maken.');
+    let out = '';
+    while (out.length < len) {
+      const buf = new Uint8Array(len * 2);
+      c.getRandomValues(buf);
+      for (let i = 0; i < buf.length && out.length < len; i++) if (buf[i] < 248) out += A[buf[i] % 62];   // geen modulo-bias
+    }
+    return out;
+  }
+  function parseKey(text) {
+    const C = cfg();
+    if (typeof C.parseTeamKey === 'function') return C.parseTeamKey(text);
+    const s = String(text == null ? '' : text).trim();
+    const m = /[#?&]k=([A-Za-z0-9]+)/.exec(s);
+    const cand = m ? m[1] : s.replace(/\s+/g, '');
+    return keyRe().test(cand) ? cand : null;
+  }
+  function getKey() { return S.key; }
+  function needsKey() { return !!S.locked; }
+  function lockReason() { return S.locked; }
+
+  // Teamlink of sleutel gebruiken (link geopend of geplakt). Wacht tot duidelijk is of het team bestaat:
+  //  ok → { ok: true, state: 'ok' } ; geen verbinding → { ok: true, state: 'timeout' } (sleutel blijft, team wordt
+  //  gecontroleerd zodra er verbinding is) ; onbekend/geweigerd → terug naar de vorige toestand, { ok: false, error }.
+  function useKey(input) {
+    const key = parseKey(input);
+    if (!key) return Promise.resolve({ ok: false, state: 'invalid', error: 'Dit is geen geldige teamlink. Plak de hele link die je van de trainer kreeg.' });
+    if (key === S.key && !S.locked) return Promise.resolve({ ok: true, state: 'same' });
+    const prev = S.key;
+    const prevLocked = S.locked;
+    switchKey(key);
+    return waitTeam().then(state => {
+      if (state === 'ok' || state === 'timeout') { settleStatus(); return { ok: true, state }; }
+      // Terug naar hoe het was. Stond dit toestel al op slot, dan meteen weer op slot (niet eerst even "syncing").
+      if (prevLocked) { teardown(); S.key = prev; writeKey(prev); lock(prevLocked); }
+      else switchKey(prev);
+      return {
+        ok: false, state,
+        error: state === 'unknown' ? 'Deze teamlink is onbekend. Controleer of je de hele link hebt geplakt.'
+          : 'Geen toegang met deze teamlink. Zijn de nieuwe database-regels al gepubliceerd?',
+      };
+    });
+  }
+
+  function canEnableSecurity() {
+    if (S.key) return { ok: false, reason: 'on' };
+    if (S.locked) return { ok: false, reason: 'locked' };
+    if (!S.refs || !S.connected) return { ok: false, reason: 'offline' };
+    if (S.matchesDenied) return { ok: false, reason: 'denied' };
+    if (!S.gotRemote || !S.gotMeta) return { ok: false, reason: 'syncing' };
+    return { ok: true, reason: null };
+  }
+  function failWith(msg, code, cause) { const e = new Error(msg); e.code = code; if (cause) e.cause = cause; return e; }
+  function timed(p, ms, what) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(failWith(`${what} duurde te lang. Controleer de verbinding en probeer het opnieuw.`, 'TIMEOUT')), ms);
+      if (t && typeof t.unref === 'function') t.unref();
+      Promise.resolve(p).then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+    });
+  }
+  function readOnce(ref) {
+    try { return Promise.resolve(typeof ref.get === 'function' ? ref.get() : ref.once('value')).then(snap => (snap && typeof snap.val === 'function' ? snap.val() : null)); }
+    catch (e) { return Promise.reject(e); }
+  }
+
+  // Eenmalige migratie ("Beveiliging aanzetten"): actuele servergegevens van de oude paden + openstaande lokale ops →
+  // t/{nieuwe sleutel}/… (één multi-path update) → teruglezen en vergelijken → sleutel bewaren → sync omzetten →
+  // marker jo10_meta/moved = true. De oude gegevens blijven staan (de trainer verwijdert ze zelf, zie BEVEILIGING.md).
+  // → Promise<{ key, matches, players, markerOk }> ; fout: Error met NL-melding en code
+  //   ('NOT_READY'|'RULES'|'DATA'|'VERIFY'|'TIMEOUT'). Bij een fout is er op dit toestel niets veranderd.
+  async function enableSecurity() {
+    const can = canEnableSecurity();
+    if (!can.ok) {
+      const msg = { on: 'De beveiliging staat al aan op dit toestel.', locked: 'Deze app is al beveiligd. Open de teamlink.',
+        offline: 'Geen verbinding met de database. Probeer het opnieuw als je online bent.', denied: 'De gegevens zijn niet leesbaar.',
+        syncing: 'Nog bezig met synchroniseren. Probeer het over een paar seconden opnieuw.' }[can.reason];
+      throw failWith(msg, 'NOT_READY');
+    }
+    const refs = S.refs;
+    const C = cfg();
+    S.migrating = true;   // geen flush naar de oude paden meer; wat nu nog wijzigt, blijft als op staan voor de nieuwe plek
+    try {
+      // 1. Actuele servergegevens (niet alleen de cache)
+      const [remoteM, remoteSq] = await timed(Promise.all([
+        readOnce(refs.matches),
+        readOnce(refs.squad).catch(e => { if (isPermissionError(e)) return null; throw e; }),
+      ]), migrateTimeoutMs(), 'Gegevens ophalen');
+      if (S.refs !== refs) throw failWith('De verbinding wisselde tijdens het overzetten. Probeer het opnieuw.', 'NOT_READY');
+      // 2. Openstaande lokale ops erin (zoals een flush dat zou doen)
+      const ops = Object.assign({}, S.meta.ops);
+      const revs = Object.assign({}, S.revs);
+      const all = localByKey();
+      const local = {};
+      Object.keys(ops).forEach(k => {
+        if (ops[k] !== 'put') return;
+        const rec = all[k] || S.meta.pending[k];
+        if (!rec || findBadKey(rec)) { delete ops[k]; return; }   // blijft als op staan (quarantaine bij de volgende flush)
+        local[k] = clone(rec);
+      });
+      const merged = clone(applyOps(remoteM, ops, local));
+      let squad;
+      if ((S.meta.squadDirty || !(isObj(remoteSq) && remoteSq.players !== undefined)) && S.squad) squad = S.squad;
+      else if (isObj(remoteSq)) squad = remoteSq;
+      else squad = C.DEFAULT_SQUAD;
+      squad = normalizeSquad(mergeTrainers(normalizeSquad(squad), S.meta.pendingTrainers || []));
+      if (squad.updatedAt === undefined) squad.updatedAt = now();
+      squad = clone(squad);
+      const problems = checkTeamData(merged, squad);
+      if (problems.length) {
+        throw failWith(`Deze gegevens zou de beveiligde database weigeren: ${problems.slice(0, 3).join('; ')}${problems.length > 3 ? ` (en nog ${problems.length - 3})` : ''}. Pas ze aan en probeer opnieuw.`, 'DATA');
+      }
+      // 3. Schrijven in één keer
+      const key = newTeamKey();
+      const paths = C.fbPaths(key);
+      const upd = {};
+      upd[paths.squad] = squad;
+      if (merged.length) upd[paths.matches] = merged;
+      try { await timed(refs.db.ref().update(upd), migrateTimeoutMs(), 'Opslaan op de beveiligde plek'); }
+      catch (e) {
+        if (isPermissionError(e)) throw failWith('De beveiligde plek is nog niet beschikbaar: publiceer eerst de regels van stap 1 (zie BEVEILIGING.md).', 'RULES', e);
+        throw e;
+      }
+      // 4. Teruglezen en vergelijken
+      const [backM, backSq] = await timed(Promise.all([readOnce(refs.db.ref(paths.matches)), readOnce(refs.db.ref(paths.squad))]), migrateTimeoutMs(), 'Controleren');
+      const ids = list => toArray(list).map(r => keyOf(r) || JSON.stringify(r)).sort();
+      const names = sq => toArray(isObj(sq) ? sq.players : null).map(p => (isObj(p) ? p.name : p)).sort();
+      if (toArray(backM).length !== merged.length || !same(ids(backM), ids(merged)) || !isObj(backSq) || !same(names(backSq), names(squad))) {
+        throw failWith(`Controle mislukt: ${toArray(backM).length} van ${merged.length} wedstrijden teruggelezen. Er is op dit toestel niets veranderd; probeer het opnieuw.`, 'VERIFY');
+      }
+      // 5. Sleutel bewaren en omschakelen. Meegenomen ops zijn nu bevestigd; nieuwere blijven staan voor de nieuwe plek.
+      Object.keys(ops).forEach(k => {
+        if (S.meta.ops[k] === ops[k] && S.revs[k] === revs[k]) { delete S.meta.ops[k]; delete S.meta.pending[k]; }
+      });
+      if (S.meta.squadDirty && same(S.squad, squad)) S.meta.squadDirty = false;
+      S.meta.pendingTrainers = [];
+      S.meta.scope = key;
+      S.meta.squadScope = key;
+      S.meta.known = merged.map(keyOf).filter(k => k !== null);
+      S.squad = normalizeSquad(squad);
+      writeJSON(C.LS_SQUAD || 'jo10_squad_v2', S.squad);
+      persistMeta();
+      S.migrating = false;
+      switchKey(key);
+      S.teamOk = true;   // net zelf geschreven en teruggelezen
+      // 6. Marker op de oude plek, zodat andere toestellen weten dat ze de teamlink nodig hebben
+      let markerOk = true;
+      try { await timed(refs.db.ref(C.FB_MOVED || 'jo10_meta/moved').set(true), migrateTimeoutMs(), 'Marker zetten'); }
+      catch (e) { markerOk = false; if (typeof console !== 'undefined') console.warn('[Store] marker jo10_meta/moved', e && e.message); }
+      settleStatus();
+      scheduleChange();
+      return { key, matches: merged.length, players: squad.players.length, markerOk };
+    } finally {
+      if (S.migrating) {
+        S.migrating = false;
+        settleStatus();
+        if (S.connected) { flush(); if (S.meta.squadDirty) pushSquad(); }
+      }
+    }
   }
 
   // ── publieke API ──────────────────────────────────────────────────────────
@@ -878,8 +1287,10 @@
     getDraft, saveDraft, clearDraft, getStatus, onStatus, normalizeMatch, normalizeSquad,
     getTrash, restoreFromTrash, validName,
     getMe, setMe, addTrainer, normalizeTrainers, mergeTrainers, lineupSig, diffByOthers,
+    // beveiliging
+    getKey, needsKey, lockReason, useKey, parseKey, newTeamKey, canEnableSecurity, enableSecurity, checkTeamData,
     // intern / tests
-    _setEnv, _reset, _applyOps: applyOps, _flush: flush, _state: () => S, _findBadKey: findBadKey, LS_META, LS_TRASH,
+    _setEnv, _reset, _applyOps: applyOps, _flush: flush, _state: () => S, _findBadKey: findBadKey, _fbNorm: fbNorm, LS_META, LS_TRASH,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Store;
