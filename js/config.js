@@ -103,9 +103,38 @@
       messagingSenderId: '774358533306',
       appId: '1:774358533306:web:2d5c5c82e1257ea9edae83',
     },
-    // Firebase-paden. jo10_matches is gedeeld met v1.html en MOET een array blijven.
+    // Firebase-paden.
+    // Oud (open, vóór de beveiliging; ook v1.html): jo10_matches (ARRAY) en jo10_squad.
+    // Nieuw (beveiligd met de geheime teamsleutel uit de teamlink): t/{sleutel}/matches (zelfde array) en
+    // t/{sleutel}/squad. Zie database.rules*.json en BEVEILIGING.md.
     FB_MATCHES: 'jo10_matches',
     FB_SQUAD: 'jo10_squad',
+    FB_TEAMS: 't',
+    FB_MOVED: 'jo10_meta/moved',                   // true = de gegevens zijn verhuisd naar t/{sleutel} (marker op de oude plek)
+    // Teamsleutel: 24 willekeurige tekens [A-Za-z0-9] (≈ 143 bits). De regels accepteren 20–64 tekens.
+    KEY_LENGTH: 24,
+    KEY_RE: /^[A-Za-z0-9]{20,64}$/,
+    // Firebase-paden voor deze sleutel ('' = oude, open paden).
+    fbPaths(key) {
+      if (key && this.KEY_RE.test(key)) {
+        const base = `${this.FB_TEAMS}/${key}`;
+        return { base, matches: `${base}/matches`, squad: `${base}/squad` };
+      }
+      return { base: '', matches: this.FB_MATCHES, squad: this.FB_SQUAD };
+    },
+    // Teamsleutel uit een geplakte tekst: volledige teamlink (…#k=<sleutel>), alleen de hash, of de kale sleutel.
+    // → sleutel of null.
+    parseTeamKey(text) {
+      const s = String(text == null ? '' : text).trim();
+      if (!s) return null;
+      const m = /[#?&]k=([A-Za-z0-9]+)/.exec(s);
+      const cand = m ? m[1] : s.replace(/\s+/g, '');
+      return this.KEY_RE.test(cand) ? cand : null;
+    },
+    // Teamlink: <app-adres>#k=<sleutel>. De sleutel staat in de hash → gaat niet mee naar servers of Referer.
+    teamLink(base, key) {
+      return `${String(base || '').split('#')[0]}#k=${key}`;
+    },
 
     // localStorage-sleutels. jo10_matches_v1 is gedeeld met v1.html.
     LS_MATCHES: 'jo10_matches_v1',
@@ -117,6 +146,7 @@
     LS_FORMATION: 'jo10_formatie_v2',             // laatst gekozen formatie (standaard voor een nieuwe wedstrijd)
     LS_ME: 'jo10_me_v2',                           // naam van de trainer op dit toestel ("Wie ben jij?")
     LS_TOUR: 'jo10_rondleiding_v1',                // rondleiding gezien / hint weggeklikt (tijdstempel) — zie js/tour.js
+    LS_KEY: 'jo10_teamkey_v1',                     // geheime teamsleutel van dit toestel (uit de teamlink #k=…)
 
     // Trainers (in jo10_squad.trainers). Iedereen met de app-link ziet en bewerkt dezelfde gegevens;
     // de naam is alleen voor "door Mark · 10:32" en meldingen als een andere trainer iets wijzigt.

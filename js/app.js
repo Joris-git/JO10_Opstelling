@@ -691,6 +691,7 @@
     syncing: 'Synchroniseren…',
     synced: 'Gesynchroniseerd met de cloud',
     error: 'Synchronisatie mislukt – lokaal opgeslagen',
+    locked: 'Beveiligd – open de teamlink',
   };
   function showStatus(s) {
     if (!STATUS_TEXT[s]) s = 'offline';
@@ -1262,7 +1263,7 @@
   }
   // Na het opstarten één keer vragen (niet tijdens live, niet over een ander venster heen)
   function maybeAskMe() {
-    if (!S.askMe || me() || sheetState || tourIsOpen() || S.screen === 'live') return;
+    if (!S.askMe || me() || sheetState || tourIsOpen() || S.screen === 'live' || needsKey()) return;
     askWhoAmI();
   }
   // "Wie ben jij?": even wachten op de trainerslijst van de server (max ~4 s), dan vragen.
@@ -1338,7 +1339,7 @@
         <input class="input" id="in-new-trainer" name="name" placeholder="Naam trainer" autocapitalize="words" enterkeyhint="done" maxlength="40">
         <button type="submit" class="btn btn--secondary">＋ Toevoegen</button></form>
       <button type="button" class="btn btn--primary btn--block btn--lg invite-btn" data-act="invite">📲 Tweede trainer uitnodigen</button>
-      <p class="hint">Alle trainers gebruiken dezelfde app-link en zien en bewerken dezelfde opstellingen. Bij elke opstelling staat wie hem gemaakt of gewijzigd heeft.</p></div>`;
+      <p class="hint">Alle trainers gebruiken dezelfde ${teamKey() ? 'teamlink' : 'app-link'} en zien en bewerken dezelfde opstellingen. Bij elke opstelling staat wie hem gemaakt of gewijzigd heeft.</p></div>`;
   }
   async function addTrainerForm(form) {
     const input = form.elements.namedItem('name');
@@ -1386,29 +1387,42 @@
     sq.trainers = (sq.trainers || []).filter(t => nameKey(t.name) !== nameKey(name));
     await persistSquad(sq, `${name} verwijderd`);
   }
-  // Uitnodigen: de app-link (zelfde gegevens voor iedereen met de link)
-  function inviteURL() {
+  // Uitnodigen: de teamlink (app-adres + #k=<geheime sleutel>) als de beveiliging aan staat, anders het kale app-adres.
+  function appURL() {
     const l = root.location;
     if (l.protocol === 'http:' || l.protocol === 'https:') return l.origin + l.pathname;
     return String(l.href).split('#')[0].split('?')[0];
   }
+  const teamKey = () => { const k = St.run('getKey', [], () => ''); return typeof k === 'string' ? k : ''; };
+  function inviteURL() {
+    const k = teamKey();
+    return k && typeof C().teamLink === 'function' ? C().teamLink(appURL(), k) : appURL();
+  }
   function inviteText() {
     const n = me();
     return `${n ? `${n} nodigt je uit als trainer van ${TEAM()}.` : `Je bent uitgenodigd als trainer van ${TEAM()}.`} ` +
-      `Open deze link op je telefoon, kies je naam, en je ziet en bewerkt dezelfde opstellingen.\n${inviteURL()}`;
+      `Open deze link op je telefoon, kies je naam, en je ziet en bewerkt dezelfde opstellingen.` +
+      `${teamKey() ? ' Bewaar de link goed en deel hem alleen met trainers: wie hem heeft, kan het team zien en bewerken.' : ''}\n${inviteURL()}`;
+  }
+  const optBtn = (act, icon, title, sub) => `<button type="button" class="opt" data-act="${act}"><span class="opt__icon" aria-hidden="true">${icon}</span><span class="opt__text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+  function shareOptsHTML() {
+    return `<div class="opt-list">
+          ${navigator.share ? optBtn('invite-share', '📤', 'Delen…', 'Via het deelmenu van je telefoon') : ''}
+          ${optBtn('invite-wa', '💬', 'Via WhatsApp', 'Bericht met de link en korte uitleg')}
+          ${optBtn('invite-copy', '📋', 'Link kopiëren', '')}
+        </div>`;
   }
   function openInvite() {
-    const opt = (act, icon, title, sub) => `<button type="button" class="opt" data-act="${act}"><span class="opt__icon" aria-hidden="true">${icon}</span><span class="opt__text"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+    const secured = !!teamKey();
     openSheet({
       title: '📲 Tweede trainer uitnodigen',
       body: `<p class="sheet__msg">Stuur deze link naar de andere trainer. Die opent hem op zijn telefoon, kiest zijn naam, en ziet en bewerkt dezelfde opstellingen — ook live langs de lijn.</p>
         <p class="invite-url">${esc(inviteURL())}</p>
-        <div class="opt-list">
-          ${navigator.share ? opt('invite-share', '📤', 'Delen…', 'Via het deelmenu van je telefoon') : ''}
-          ${opt('invite-wa', '💬', 'Via WhatsApp', 'Bericht met de link en korte uitleg')}
-          ${opt('invite-copy', '📋', 'Link kopiëren', '')}
-        </div>
-        <p class="hint">Tip: in Safari via Deel → “Zet op beginscherm” staat de app als icoon op de telefoon. Let op: iedereen met deze link kan de opstellingen zien en wijzigen.</p>`,
+        ${shareOptsHTML()}
+        ${secured
+    ? '<p class="note note--warn">🔒 Dit is de geheime <b>teamlink</b>. Wie de link heeft, kan het team zien en bewerken: deel hem alleen met trainers.</p>'
+    : '<p class="note note--warn">De beveiliging staat nog niet aan: dit is het gewone app-adres. Zet hem eerst aan bij 👥 Team → 🔒 Beveiliging, dan stuur je meteen de beveiligde teamlink.</p>'}
+        <p class="hint">Tip: in Safari via Deel → “Zet op beginscherm” staat de app als icoon op de telefoon.${secured ? ' Open daarna de app vanaf het beginscherm en plak de teamlink daar één keer.' : ''}</p>`,
     });
   }
   async function copyText(t) {
@@ -2463,6 +2477,7 @@
         <p class="hint">Tik op een speler om de naam, “liever niet”-posities of bijnamen aan te passen.</p>
       </div>
       ${trainersTeamHTML()}
+      ${securityHTML()}
       <div class="card"><h2 class="card__title">⚙️ Wedstrijd</h2>
         <div class="set-row"><span class="set-row__label" id="lbl-per">Aantal periodes</span>
           <div class="seg seg--sm" role="group" aria-labelledby="lbl-per">${[2, 4].map(n => `<button type="button" class="seg__btn" data-act="set-periods" data-v="${n}" aria-pressed="${st.periods === n}">${n}</button>`).join('')}</div></div>
@@ -2483,7 +2498,6 @@
           <button type="button" class="btn btn--secondary btn--block" data-act="import-xlsx">📥 Excel importeren</button>
           <input type="file" id="import-file" accept=".xlsx,.xls" data-change="import-file" hidden>
           <button type="button" class="btn btn--secondary btn--block" data-act="export-season"${nMatches ? '' : ' disabled'}>📗 Heel seizoen naar Excel</button>
-          <a class="btn btn--ghost btn--block" href="v1.html">↩️ Oude versie openen</a>
         </div>
         ${trashHTML()}
       </div>
@@ -2516,8 +2530,179 @@
       </div>
       <p class="hint">De officiële kalender van de clubsite wordt elke avond automatisch opgehaald. Tegenstander, datum en thuis/uit neem je met één tik over bij ⚽ Wedstrijd.</p></div>`;
   }
+  // ── Beveiliging (geheime teamlink, zie BEVEILIGING.md) ──
+  function securityHTML() {
+    if (!modFn('Store', 'enableSecurity')) return '';
+    if (teamKey()) {
+      return `<div class="card" id="team-security"><h2 class="card__title">🔒 Beveiliging</h2>
+        <p class="note note--ok sec-note"><b>Beveiliging staat aan.</b> De teamgegevens zijn alleen te openen met de geheime teamlink.</p>
+        <div class="btn-col">
+          <button type="button" class="btn btn--primary btn--block" data-act="invite">📲 Teamlink delen</button>
+          <button type="button" class="btn btn--secondary btn--block" data-act="invite-copy">📋 Teamlink kopiëren</button>
+        </div>
+        <p class="hint">Wie de link heeft, kan het team zien en bewerken. Deel hem alleen met trainers.</p></div>`;
+    }
+    const can = St.run('canEnableSecurity', [], () => null) || { ok: false, reason: 'offline' };
+    const why = { offline: 'Maak eerst verbinding met internet.', syncing: 'Even wachten tot alles gesynchroniseerd is…', denied: 'De database is nu niet bereikbaar.' }[can.reason] || '';
+    return `<div class="card" id="team-security"><h2 class="card__title">🔒 Beveiliging</h2>
+      <p class="note note--warn sec-note"><b>Nog niet beveiligd.</b> Wie het adres van de database kent (het staat in de openbare code), kan de namen van de spelers lezen en alles wissen.</p>
+      <button type="button" class="btn btn--primary btn--block btn--lg" data-act="sec-start"${can.ok ? '' : ' disabled'}>🔒 Beveiliging aanzetten</button>
+      ${why ? `<p class="hint">${esc(why)}</p>` : ''}
+      <p class="hint">Eenmalig, door de hoofdtrainer. Doe eerst stap 1 uit de handleiding <b>BEVEILIGING.md</b> (nieuwe database-regels publiceren).</p></div>`;
+  }
+  function refreshSecurityCard() {
+    const el = doc.getElementById('team-security');
+    if (!el || S.secBusy) return;
+    const tmp = doc.createElement('div'); tmp.innerHTML = securityHTML();
+    if (tmp.firstElementChild && tmp.firstElementChild.outerHTML !== el.outerHTML) el.replaceWith(tmp.firstElementChild);
+  }
+  function confirmHTML(o) {
+    return new Promise(resolve => {
+      openSheet({
+        title: esc(o.title), body: o.html,
+        actions: `<button type="button" class="btn btn--secondary" data-act="sheet-resolve" data-v="0">Annuleren</button>
+                  <button type="button" class="btn btn--primary" data-act="sheet-resolve" data-v="1">${esc(o.ok || 'OK')}</button>`,
+      });
+      if (sheetState) sheetState.resolve = v => resolve(v === true); else resolve(false);
+    });
+  }
+  async function securityStart() {
+    const f = modFn('Store', 'enableSecurity'); if (!f || S.secBusy) return;
+    const n = St.getMatches().length; const p = St.getSquad().players.length;
+    const ok = await confirmHTML({
+      title: '🔒 Beveiliging aanzetten?', ok: 'Beveiliging aanzetten',
+      html: `<p class="sheet__msg">Dit doe je één keer, op de telefoon van de hoofdtrainer:</p>
+        <ol class="sec-steps">
+          <li>De app maakt een <b>geheime teamlink</b>.</li>
+          <li>Alle wedstrijden (${n}) en de selectie (${p} spelers) worden gekopieerd naar een <b>beveiligde plek</b> en daarna gecontroleerd.</li>
+          <li>Dit toestel werkt vanaf nu met die beveiligde plek.</li>
+          <li>Andere toestellen vragen om de teamlink. Stuur hem straks naar de tweede trainer.</li>
+        </ol>
+        <p class="note note--warn"><b>Eerst stap 1:</b> de nieuwe database-regels moeten al gepubliceerd zijn (BEVEILIGING.md). Anders lukt het niet — er gaat dan niets verloren.</p>
+        <p class="hint">De oude gegevens blijven staan tot je ze zelf verwijdert.</p>`,
+    });
+    if (!ok) return;
+    S.secBusy = true;
+    openSheet({ title: '🔒 Beveiliging aanzetten…', body: '<p class="sheet__msg sec-busy" role="status">Gegevens kopiëren en controleren… Laat de app even open.</p>' });
+    let res;
+    try { res = await f(); }
+    catch (e) {
+      S.secBusy = false; closeSheet(true);
+      console.warn('[JO10] beveiliging', e);
+      toast((e && e.message) || 'Beveiliging aanzetten is niet gelukt. Er is niets veranderd.', 'error', { ms: 9000 });
+      if (S.screen === 'team') renderTeam();
+      return;
+    }
+    S.secBusy = false;
+    if (S.screen === 'team') renderTeam();
+    openSheet({
+      title: '✅ Beveiliging staat aan',
+      body: `<p class="sheet__msg">${res.matches} wedstrijd${res.matches === 1 ? '' : 'en'} en ${res.players} spelers staan nu op de beveiligde plek. Dit is jullie teamlink:</p>
+        <p class="invite-url">${esc(inviteURL())}</p>
+        <p class="note note--warn"><b>Bewaar deze link. Stuur hem naar de tweede trainer. Wie de link heeft, kan het team zien en bewerken.</b></p>
+        ${shareOptsHTML()}
+        ${res.markerOk ? '' : '<p class="note note--warn">Andere toestellen konden nog niet automatisch gewaarschuwd worden. Ze vragen om de teamlink zodra stap 3 (oude plek dichtzetten) gedaan is.</p>'}
+        <p class="hint">Volgende stappen: open de link op je andere toestellen (ook de app op je beginscherm), laat de tweede trainer hem openen, en doe dan stap 3 en 4 uit BEVEILIGING.md.</p>`,
+    });
+  }
+
+  // ── Op slot: geen teamlink op dit toestel terwijl de gegevens beveiligd zijn ──
+  const needsKey = () => !!St.run('needsKey', [], () => false);
+  function setLockInert(on) {
+    ['.app-header', '#main', '.tabbar', '#sheet-root', '.skip-link'].forEach(sel => {
+      const el = doc.querySelector(sel); if (!el) return;
+      if (on) { el.inert = true; el.setAttribute('inert', ''); el.setAttribute('aria-hidden', 'true'); }
+      else { el.inert = false; el.removeAttribute('inert'); el.removeAttribute('aria-hidden'); }
+    });
+  }
+  function renderLock() {
+    if (S.keyBusy) return;
+    let host = doc.getElementById('lock-root');
+    if (!needsKey()) {
+      if (host) { host.remove(); setLockInert(false); doc.body.classList.remove('has-lock'); }
+      return;
+    }
+    if (host) return;   // staat er al (niet opnieuw tekenen: wat je aan het plakken bent blijft staan)
+    closeSheet(true);
+    const T = tourMod(); if (T && T.isOpen()) { S.tourAfterKey = true; try { T.close('lock', true); } catch (e) { /* */ } }
+    const unknown = St.run('lockReason', [], () => null) === 'unknown';
+    host = doc.createElement('div');
+    host.id = 'lock-root';
+    host.innerHTML = `<div class="lock" role="dialog" aria-modal="true" aria-labelledby="lock-title" aria-describedby="lock-msg">
+      <div class="lock__card">
+        <div class="lock__icon" aria-hidden="true">🔒</div>
+        <h1 id="lock-title" class="lock__title">Deze app is beveiligd</h1>
+        <p id="lock-msg" class="lock__msg">${unknown ? 'De teamlink op dit toestel werkt niet (meer). ' : ''}Open de teamlink die je van de trainer kreeg, of plak hem hier.</p>
+        <form data-form="team-key" class="stack" autocomplete="off" novalidate>
+          <label class="field"><span class="field__label">Teamlink</span>
+            <input class="input" id="lock-input" name="link" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://…#k=…" enterkeyhint="go"></label>
+          <p class="lock__err" id="lock-err" role="alert"></p>
+          ${navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="btn btn--secondary btn--block" data-act="key-paste">📋 Plak uit klembord</button>' : ''}
+          <button type="submit" class="btn btn--primary btn--block btn--lg">🔓 Openen</button>
+        </form>
+        <p class="hint">Geen link? Vraag hem aan de hoofdtrainer (👥 Team → 🔒 Beveiliging → Teamlink delen).</p>
+        <p class="hint">Staat de app op je beginscherm? Dan moet je de link daar één keer plakken, ook als je hem in Safari al geopend hebt.</p>
+      </div></div>`;
+    doc.body.appendChild(host);
+    doc.body.classList.add('has-lock');
+    setLockInert(true);
+    requestAnimationFrame(() => { const i = doc.getElementById('lock-input'); if (i && !('ontouchstart' in root)) try { i.focus({ preventScroll: true }); } catch (e) { /* */ } });
+  }
+  async function keyPaste() {
+    const i = doc.getElementById('lock-input'); if (!i) return;
+    try { const t = await navigator.clipboard.readText(); if (t) { i.value = t.trim(); const f = i.form; if (f && C().parseTeamKey(i.value)) await submitKey(f); } }
+    catch (e) { const err = doc.getElementById('lock-err'); if (err) err.textContent = 'Plakken lukte niet. Houd je vinger in het veld en kies “Plak”.'; i.focus(); }
+  }
+  async function submitKey(form) {
+    const f = modFn('Store', 'useKey'); if (!f || S.keyBusy) return;
+    const input = form.elements.namedItem('link'); const err = doc.getElementById('lock-err');
+    const btn = form.querySelector('button[type="submit"]');
+    const v = (input.value || '').trim();
+    if (!C().parseTeamKey(v)) {
+      if (err) err.textContent = v ? 'Dit is geen geldige teamlink. Plak de hele link die je van de trainer kreeg (met #k= erin).' : 'Plak eerst de teamlink.';
+      input.focus(); return;
+    }
+    if (err) err.textContent = '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Controleren…'; }
+    S.keyBusy = true;
+    let r;
+    try { r = await f(v); } catch (e) { r = { ok: false, error: 'Er ging iets mis. Probeer het opnieuw.' }; }
+    S.keyBusy = false;
+    if (r && r.ok) { afterKey(r); return; }
+    if (btn) { btn.disabled = false; btn.textContent = '🔓 Openen'; }
+    if (err) err.textContent = (r && r.error) || 'Deze teamlink werkt niet.';
+    renderLock();
+  }
+  function afterKey(r) {
+    renderLock();
+    toast(r && r.state === 'timeout' ? 'Teamlink opgeslagen. De gegevens laden zodra er verbinding is.' : 'Teamlink opgeslagen op dit toestel 🔒', 'success', { ms: 3200 });
+    rerender();
+    if (S.tourAfterKey) { S.tourAfterKey = false; openTour({ auto: true }); }   // rondleiding werd door het slotscherm onderbroken
+    else if (!me()) scheduleAskMe();
+  }
+  // Teamlink geopend (#k=…): sleutel overnemen en de hash meteen uit de adresbalk halen
+  // (niet per ongeluk in schermafdrukken of bladwijzers; delen kan via de app).
+  function takeHashKey() {
+    let h = '';
+    try { h = String(root.location.hash || ''); } catch (e) { return null; }
+    if (!/[#&]k=/.test(h)) return null;
+    try { root.history.replaceState(root.history.state, '', root.location.pathname + root.location.search); } catch (e) { /* file:// e.d. */ }
+    return (typeof C().parseTeamKey === 'function' && C().parseTeamKey(h)) || 'invalid';
+  }
+  async function applyHashKey(k) {
+    if (k === 'invalid') { toast('Deze teamlink is niet compleet. Vraag de trainer om hem opnieuw te sturen.', 'warn', { ms: 7000 }); return; }
+    const f = modFn('Store', 'useKey'); if (!f) return;
+    if (teamKey() === k && !needsKey()) return;
+    S.keyBusy = true;
+    let r;
+    try { r = await f(k); } catch (e) { r = { ok: false }; }
+    S.keyBusy = false;
+    if (r && r.ok) afterKey(r);
+    else { renderLock(); toast((r && r.error) || 'Deze teamlink werkt niet.', 'error', { ms: 8000 }); }
+  }
+
   // ── Prullenbak (lokaal vangnet van de Store) ──
-  const TRASH_REASON = { deleted: 'zelf verwijderd', delete: 'zelf verwijderd', user: 'zelf verwijderd', remote: 'verdwenen bij synchroniseren', sync: 'verdwenen bij synchroniseren', import: 'vervangen bij import' };
+  const TRASH_REASON = { deleted: 'zelf verwijderd', delete: 'zelf verwijderd', user: 'zelf verwijderd', remote: 'verdwenen bij synchroniseren', sync: 'verdwenen bij synchroniseren', import: 'vervangen bij import', oud: 'oudere versie (van vóór de teamlink)' };
   function trashItems() {
     if (!modFn('Store', 'getTrash')) return null;
     const t = St.run('getTrash', [], () => []);
@@ -2790,6 +2975,8 @@
     'invite-share': () => inviteShare(),
     'invite-wa': () => inviteWhatsapp(),
     'invite-copy': () => inviteCopy(),
+    'sec-start': () => securityStart(),
+    'key-paste': () => keyPaste(),
     'conflict-load': () => conflictLoad(),
     'conflict-keep': () => conflictKeep(),
     'fx-all': () => { S.fxAll = !S.fxAll; renderSeizoen(); },
@@ -2830,6 +3017,7 @@
     'add-trainer': f => addTrainerForm(f),
     me: f => pickMe(f.elements.namedItem('name').value),
     player: () => savePlayerSheet(),
+    'team-key': f => submitKey(f),
   };
   function bindEvents() {
     doc.addEventListener('click', e => {
@@ -2925,12 +3113,19 @@
     const ui = lsJSON(UI_KEY) || {};
     S.view = ui.view === 'tabel' ? 'tabel' : 'veld';
     S.liveMatchId = ui.liveMatchId != null ? ui.liveMatchId : null;
+    const hashKey = takeHashKey();
     showStatus('syncing');
     try {
       await Promise.race([St.init({ onChange: onRemoteChange }), new Promise(r => setTimeout(r, 2500))]);
     } catch (e) { reportError(e, 'Opslag starten mislukt — we werken lokaal verder.'); }
+    if (hashKey) applyHashKey(hashKey).catch(e => console.warn('[JO10] teamlink', e));
     showStatus(St.getStatus());
     St.onStatus(showStatus);
+    St.onStatus(() => {
+      if (!S.ready) return;
+      renderLock();
+      if (S.screen === 'team' && !sheetState) refreshSecurityCard();
+    });
     ['Scheduler', 'IO', 'Live'].forEach(m => { if (!JO10[m]) console.warn(`[JO10] ${m} niet geladen`); });
     if (!JO10.Scheduler) reportError(new Error('Scheduler ontbreekt'), 'De rekenmodule is niet geladen — wisselschema maken lukt nu niet.');
     try { S.draft = restoreDraft(); } catch (e) { reportError(e, 'Je concept kon niet hersteld worden.'); S.draft = newDraft(); }
@@ -2950,7 +3145,9 @@
     S.screen = null;
     go(start);
     root.scrollTo(0, 0);
-    if (tourWhat === 'tour') openTour({ auto: true });
+    renderLock();
+    if (needsKey()) { /* eerst de teamlink; daarna pas "Wie ben jij?" (afterKey) */ }
+    else if (tourWhat === 'tour') openTour({ auto: true });
     else scheduleAskMe();
     // Speelkalender op de achtergrond verversen (cache is al direct zichtbaar)
     setTimeout(() => { calRefresh(false).catch(e => console.warn('[JO10] kalender', e)); loadMaterial(); }, 400);

@@ -46,13 +46,17 @@ function permErr(path) {
 function makeFakeFirebase(opts = {}) {
   const server = {};
   Object.keys(opts.initial || {}).forEach(k => { server[k] = fbNorm(clone(opts.initial[k])); });
-  const deny = new Set(opts.deny || []);
+  // deny: lijst met paden, of functie (pad, 'read'|'write') → true = geweigerd (regels). Te wijzigen met fb.setDeny().
+  let denyFn = null;
+  const setDeny = d => { denyFn = typeof d === 'function' ? d : (set => p => set.has(p))(new Set(d || [])); };
+  setDeny(opts.deny);
+  const deny = { has: p => !!denyFn(p, 'read'), write: p => !!denyFn(p, 'write') };
   const listeners = {};    // path -> [{cb, err}]
   const cache = {};        // wat deze client laatst zag (voor de eerste transactie-gok)
   let connected = opts.connected !== false;
   const queue = [];        // schrijfacties terwijl offline
-  const hooks = { beforeCommit: null };
-  const log = { transactions: 0, txAttempts: 0, sets: [] };
+  const hooks = { beforeCommit: null, afterUpdate: null };
+  const log = { transactions: 0, txAttempts: 0, sets: [], writes: [], reads: [] };
   const snap = v => ({ val: () => clone(v) });
   const get = p => (p in server ? server[p] : null);
 
@@ -72,8 +76,24 @@ function makeFakeFirebase(opts = {}) {
   }
 
   function ref(path) {
+    path = path || '';
     return {
       path,
+      get() {
+        log.reads.push(path);
+        if (deny.has(path)) return Promise.reject(permErr(path));
+        return whenOnline(() => snap(get(path)));
+      },
+      once(evt) { return this.get(); },
+      update(obj) {
+        const full = Object.keys(obj).map(k => (path ? path + '/' : '') + k);
+        if (full.some(p => deny.write(p))) return Promise.reject(permErr(path));
+        return whenOnline(() => {
+          Object.keys(obj).forEach((k, i) => { log.writes.push(full[i]); server[full[i]] = fbNorm(clone(obj[k])); });
+          if (hooks.afterUpdate) { const h = hooks.afterUpdate; hooks.afterUpdate = null; h(full); }
+          full.forEach(emit);
+        });
+      },
       on(evt, cb, err) {
         (listeners[path] = listeners[path] || []).push({ cb, err });
         if (path === '.info/connected') { cb(snap(connected)); return cb; }
@@ -87,12 +107,12 @@ function makeFakeFirebase(opts = {}) {
         listeners[path] = (listeners[path] || []).filter(l => cb && l.cb !== cb);
       },
       set(v) {
-        if (deny.has(path)) return Promise.reject(permErr(path));
-        return whenOnline(() => { log.sets.push({ path, v: clone(v) }); server[path] = fbNorm(clone(v)); emit(path); });
+        if (deny.has(path) || deny.write(path)) return Promise.reject(permErr(path));
+        return whenOnline(() => { log.sets.push({ path, v: clone(v) }); log.writes.push(path); server[path] = fbNorm(clone(v)); emit(path); });
       },
       transaction(fn) {
         log.transactions++;
-        if (deny.has(path)) return Promise.reject(permErr(path));
+        if (deny.has(path) || deny.write(path)) return Promise.reject(permErr(path));
         return whenOnline(() => {
           let current = path in cache ? clone(cache[path]) : null;
           for (let i = 0; i < 25; i++) {
@@ -101,6 +121,7 @@ function makeFakeFirebase(opts = {}) {
             if (result === undefined) return { committed: false, snapshot: snap(get(path)) };
             if (hooks.beforeCommit) { const h = hooks.beforeCommit; hooks.beforeCommit = null; h(); }
             if (JSON.stringify(fbNorm(current)) === JSON.stringify(get(path))) {
+              log.writes.push(path);
               server[path] = fbNorm(clone(result));
               emit(path);
               return { committed: true, snapshot: snap(get(path)) };
@@ -118,7 +139,7 @@ function makeFakeFirebase(opts = {}) {
     initializeApp(c) { fb.apps.push(c); return {}; },
     database() { return { ref }; },
     // test helpers
-    server, hooks, log, cache,
+    server, hooks, log, cache, setDeny,
     remoteWrite(path, v) { server[path] = fbNorm(clone(v)); emit(path); },
     setConnected(v) {
       connected = v;
@@ -137,6 +158,8 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 async function settle(n = 5) { for (let i = 0; i < n; i++) await tick(); }
 
 let clock = 1000;
+const KEY = 'Ab3dEf6hIj9kLmN0pQ2sTu5w';
+const SQUAD = { players: [{ name: 'Noud', active: true }, { name: 'Abel', active: true }], settings: { periods: 4, minutes: 50 }, updatedAt: 5 };
 function setup(env = {}) {
   Store._reset();
   clock = 1_700_000_000_000;
@@ -512,9 +535,9 @@ test('onbekende records in de remote array blijven behouden bij opslaan', async 
   assert.equal(fb.server.jo10_matches[0].titel, 'zonder id');
 });
 
-test('jo10_matches niet leesbaar → status error, lokaal blijft werken', async () => {
-  const fb = makeFakeFirebase({ deny: ['jo10_matches'], initial: {} });
-  setup({ firebase: fb });
+test('met sleutel: t/{sleutel}/matches niet leesbaar → status error, lokaal blijft werken', async () => {
+  const fb = makeFakeFirebase({ deny: [`t/${KEY}/matches`], initial: { [`t/${KEY}/squad`]: SQUAD } });
+  setup({ firebase: fb, localStorage: fakeLS({ [Config.LS_KEY]: KEY }) });
   await Store.init({});
   await settle();
   assert.equal(Store.getStatus(), 'error');
@@ -954,4 +977,337 @@ test('diffByOthers: nieuw, opstelling, uitslag, verwijderd; eigen wijzigingen en
 test('geen unhandled rejections in de hele suite', async () => {
   await settle();
   assert.equal(unhandled.length, 0, String(unhandled[0]));
+});
+
+// ── beveiliging: teamsleutel, slot, migratie ─────────────────────────────────
+const oldWrites = fb => fb.log.writes.filter(p => !p.startsWith('t/'));
+const KEY_LS = () => fakeLS({ [Config.LS_KEY]: KEY });
+
+test('teamsleutel uit link/hash/kale sleutel; teamLink; ongeldige invoer', () => {
+  assert.equal(Config.parseTeamKey(`https://joris-git.github.io/JO10_Opstelling/#k=${KEY}`), KEY);
+  assert.equal(Config.parseTeamKey(`#k=${KEY}`), KEY);
+  assert.equal(Config.parseTeamKey(`  ${KEY}\n`), KEY);
+  assert.equal(Config.parseTeamKey(`Open deze link: https://x.nl/app/?a=1#k=${KEY}`), KEY);
+  assert.equal(Store.parseKey(`https://x.nl/#k=${KEY}`), KEY);
+  assert.equal(Config.parseTeamKey('https://x.nl/app/'), null);
+  assert.equal(Config.parseTeamKey('#k=kort'), null);
+  assert.equal(Config.parseTeamKey(KEY + '-'), null);
+  assert.equal(Config.parseTeamKey(''), null);
+  assert.equal(Config.parseTeamKey(null), null);
+  assert.equal(Config.teamLink('https://x.nl/app/#oud', KEY), `https://x.nl/app/#k=${KEY}`);
+  assert.deepEqual(Config.fbPaths(KEY), { base: `t/${KEY}`, matches: `t/${KEY}/matches`, squad: `t/${KEY}/squad` });
+  assert.deepEqual(Config.fbPaths(''), { base: '', matches: 'jo10_matches', squad: 'jo10_squad' });
+  assert.deepEqual(Config.fbPaths('kort'), { base: '', matches: 'jo10_matches', squad: 'jo10_squad' });
+});
+
+test('newTeamKey: 24 tekens [A-Za-z0-9], steeds anders', () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const k = Store.newTeamKey();
+    assert.match(k, /^[A-Za-z0-9]{24}$/);
+    seen.add(k);
+  }
+  assert.equal(seen.size, 200);
+});
+
+test('met sleutel: alleen t/{sleutel}/… lezen en schrijven, nooit de oude paden', async () => {
+  const fb = makeFakeFirebase({ initial: {
+    jo10_matches: [mk(1, '2025-09-01')], jo10_squad: SQUAD,
+    [`t/${KEY}/matches`]: [mk(2, '2025-09-02')], [`t/${KEY}/squad`]: SQUAD,
+  } });
+  setup({ firebase: fb, localStorage: KEY_LS() });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.getKey(), KEY);
+  assert.equal(Store.getStatus(), 'synced');
+  assert.deepEqual(Store.getMatches().map(m => m.id), [2]);
+  await Store.saveMatch(mk(3, '2025-09-03'));
+  const sq = Store.getSquad(); sq.players.push({ name: 'Bram' }); await Store.saveSquad(sq);
+  await Store.deleteMatch(2);
+  await settle();
+  assert.deepEqual(fb.server[`t/${KEY}/matches`].map(m => m.id), [3]);
+  assert.ok(fb.server[`t/${KEY}/squad`].players.some(p => p.name === 'Bram'));
+  assert.deepEqual(oldWrites(fb), []);
+  assert.deepEqual(fb.server.jo10_matches.map(m => m.id), [1], 'oude plek onaangeroerd');
+  assert.equal(fb.server['jo10_meta/moved'], undefined);
+});
+
+test('migratie: actuele server + openstaande lokale ops → t/{sleutel}, controle, omschakelen, marker', async () => {
+  // Schrijven naar de oude plek faalt even → de lokale wedstrijd 9 blijft als op staan (niet gesynchroniseerd)
+  const fb = makeFakeFirebase({ initial: { jo10_matches: [mk(1, '2025-09-01'), mk(2, '2025-09-02')], jo10_squad: SQUAD } });
+  const ls = setup({ firebase: fb, backoffMs: 60000 });
+  await Store.init({});
+  await settle();
+  fb.setDeny((p, op) => op === 'write' && p === 'jo10_matches');
+  await Store.saveMatch(mk(9, '2025-09-09', { notitie: 'nog niet gesynct' }));
+  await settle();
+  assert.deepEqual(Object.keys(Store._state().meta.ops), ['9']);
+  fb.setDeny(null);
+  // Een ander toestel schreef net iets dat deze client nog niet zag (alleen op de server)
+  fb.server.jo10_matches = fbNorm([mk(1, '2025-09-01'), mk(2, '2025-09-02'), mk(3, '2025-09-03', { byOther: true })]);
+  assert.deepEqual(Store.canEnableSecurity(), { ok: true, reason: null });
+  fb.log.writes.length = 0;
+  const res = await Store.enableSecurity();
+  await settle();
+  assert.match(res.key, /^[A-Za-z0-9]{24}$/);
+  assert.equal(res.matches, 4);
+  assert.equal(res.players, 2);
+  assert.equal(res.markerOk, true);
+  const base = `t/${res.key}`;
+  assert.deepEqual(fb.server[`${base}/matches`].map(m => m.id).sort(), [1, 2, 3, 9]);
+  assert.equal(fb.server[`${base}/matches`].find(m => m.id === 9).notitie, 'nog niet gesynct');
+  assert.deepEqual(fb.server[`${base}/squad`].players.map(p => p.name), ['Noud', 'Abel']);
+  assert.ok(fb.log.reads.includes('jo10_matches'), 'vers van de server gelezen');
+  assert.ok(fb.log.reads.includes(`${base}/matches`), 'teruggelezen ter controle');
+  assert.equal(fb.server['jo10_meta/moved'], true);
+  assert.deepEqual(fb.log.writes.filter(p => p !== 'jo10_meta/moved' && !p.startsWith(base)), [], 'alleen nieuwe plek + marker');
+  assert.equal(ls.data[Config.LS_KEY], res.key);
+  assert.equal(Store.getKey(), res.key);
+  assert.equal(Store.needsKey(), false);
+  assert.equal(Store.getStatus(), 'synced');
+  assert.deepEqual(Store._state().meta.ops, {});
+  assert.deepEqual(Store.getMatches().map(m => m.id), [1, 2, 3, 9]);
+  // oude gegevens blijven staan
+  assert.deepEqual(fb.server.jo10_matches.map(m => m.id), [1, 2, 3]);
+  // daarna: alles naar de nieuwe plek, niets meer naar de oude
+  fb.log.writes.length = 0;
+  await Store.saveMatch(mk(10, '2025-09-10'));
+  await settle();
+  assert.deepEqual(fb.log.writes, [`${base}/matches`]);
+  assert.ok(fb.server[`${base}/matches`].some(m => m.id === 10));
+  // herladen: sleutel blijft, zelfde gegevens, geen reconcile nodig
+  Store._setEnv({ firebase: fb, localStorage: ls });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.getKey(), res.key);
+  assert.deepEqual(Store.getMatches().map(m => m.id), [1, 2, 3, 9, 10]);
+  assert.equal(Store.getTrash().length, 0);
+});
+
+test('migratie: regels van stap 1 nog niet gepubliceerd → RULES-fout, niets veranderd', async () => {
+  const fb = makeFakeFirebase({ deny: p => p.startsWith('t/'), initial: { jo10_matches: [mk(1, '2025-09-01')], jo10_squad: SQUAD } });
+  const ls = setup({ firebase: fb });
+  await Store.init({});
+  await settle();
+  await assert.rejects(Store.enableSecurity(), e => e.code === 'RULES' && /stap 1/.test(e.message));
+  assert.equal(Store.getKey(), '');
+  assert.equal(ls.data[Config.LS_KEY], undefined);
+  assert.equal(fb.server['jo10_meta/moved'], undefined);
+  assert.equal(Store.getStatus(), 'synced');
+  // gewoon doorwerken op de oude plek
+  await Store.saveMatch(mk(2, '2025-09-02'));
+  await settle();
+  assert.deepEqual(fb.server.jo10_matches.map(m => m.id), [1, 2]);
+});
+
+test('migratie: controle (teruglezen) mislukt → VERIFY-fout, geen sleutel', async () => {
+  const fb = makeFakeFirebase({ initial: { jo10_matches: [mk(1, '2025-09-01'), mk(2, '2025-09-02')], jo10_squad: SQUAD } });
+  setup({ firebase: fb });
+  await Store.init({});
+  await settle();
+  fb.hooks.afterUpdate = paths => { const p = paths.find(x => x.endsWith('/matches')); fb.server[p] = fb.server[p].slice(0, 1); };
+  await assert.rejects(Store.enableSecurity(), e => e.code === 'VERIFY');
+  assert.equal(Store.getKey(), '');
+  assert.equal(fb.server['jo10_meta/moved'], undefined);
+});
+
+test('migratie: gegevens die de regels zouden weigeren → DATA-fout met naam van de wedstrijd', async () => {
+  const fb = makeFakeFirebase({ initial: { jo10_matches: [mk(1, '2025-09-01'), mk(2, '13-09-2025', { tegenstander: 'Rommel' })], jo10_squad: SQUAD } });
+  setup({ firebase: fb });
+  await Store.init({});
+  await settle();
+  fb.log.writes.length = 0;
+  await assert.rejects(Store.enableSecurity(), e => e.code === 'DATA' && /Rommel/.test(e.message) && /datum/.test(e.message));
+  assert.deepEqual(fb.log.writes, []);
+  assert.equal(Store.getKey(), '');
+});
+
+test('migratie kan niet zonder verbinding of als hij al aan staat', async () => {
+  setup({ firebase: undefined });
+  await Store.init({});
+  assert.equal(Store.canEnableSecurity().reason, 'offline');
+  await assert.rejects(Store.enableSecurity(), e => e.code === 'NOT_READY');
+  const fb = makeFakeFirebase({ initial: { [`t/${KEY}/squad`]: SQUAD } });
+  setup({ firebase: fb, localStorage: KEY_LS() });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.canEnableSecurity().reason, 'on');
+});
+
+test('zonder sleutel, marker moved = true → op slot, schrijft niets (ook geen openstaande ops) naar de oude plek', async () => {
+  const pendingRec = mk(5, '2025-09-05');
+  const ls = fakeLS({
+    jo10_matches_v1: JSON.stringify([mk(1, '2025-09-01'), pendingRec]),
+    [Store.LS_META]: JSON.stringify({ known: ['1'], ops: { 5: 'put' }, pending: { 5: pendingRec }, quarantine: {}, squadDirty: true }),
+    [Config.LS_SQUAD]: JSON.stringify(SQUAD),
+  });
+  const fb = makeFakeFirebase({ initial: { jo10_matches: [mk(1, '2025-09-01')], jo10_squad: SQUAD, 'jo10_meta/moved': true } });
+  setup({ firebase: fb, localStorage: ls });
+  const statuses = [];
+  Store.onStatus(s => statuses.push(s));
+  await Store.init({});
+  await settle();
+  assert.equal(Store.getStatus(), 'locked');
+  assert.ok(statuses.includes('locked'));
+  assert.equal(Store.needsKey(), true);
+  assert.equal(Store.lockReason(), 'moved');
+  assert.deepEqual(fb.log.writes, []);
+  assert.equal(fb.log.transactions, 0);
+  // lokale cache en ops blijven bewaard voor na de sleutel
+  assert.deepEqual(Store.getMatches().map(m => m.id), [1, 5]);
+  assert.equal(Store._state().meta.ops['5'], 'put');
+  // lokaal opslaan kan nog, maar gaat nergens heen
+  await Store.saveMatch(mk(6, '2025-09-06'));
+  await settle();
+  assert.deepEqual(fb.log.writes, []);
+});
+
+test('zonder sleutel, oude paden geweigerd (stap 2) → op slot', async () => {
+  const fb = makeFakeFirebase({ deny: p => p === 'jo10_matches' || p === 'jo10_squad', initial: { 'jo10_meta/moved': true } });
+  setup({ firebase: fb });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.getStatus(), 'locked');
+  assert.equal(Store.needsKey(), true);
+  // ook als de marker (nog) niet leesbaar/gezet is: geweigerde oude paden = beveiligd
+  const fb2 = makeFakeFirebase({ deny: p => p.startsWith('jo10_'), initial: {} });
+  setup({ firebase: fb2 });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.lockReason(), 'denied');
+  assert.deepEqual(fb2.log.writes, []);
+});
+
+test('zonder sleutel, marker niet leesbaar (huidige regels) → werkt zoals vroeger', async () => {
+  const fb = makeFakeFirebase({ deny: ['jo10_meta/moved'], initial: { jo10_matches: [mk(1, '2025-09-01')] } });
+  setup({ firebase: fb });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.getStatus(), 'synced');
+  await Store.saveMatch(mk(2, '2025-09-02'));
+  await settle();
+  assert.deepEqual(fb.server.jo10_matches.map(m => m.id), [1, 2]);
+});
+
+test('teamlink plakken na slot: laadt t/{sleutel}; oude ops alleen als ze nieuwer zijn dan de server', async () => {
+  const newer = mk(2, '2025-09-02', { updatedAt: 500, notitie: 'lokaal nieuwer' });
+  const older = mk(3, '2025-09-03', { updatedAt: 100, notitie: 'lokaal ouder' });
+  const fresh = mk(4, '2025-09-04', { updatedAt: 50, notitie: 'alleen lokaal' });
+  const ls = fakeLS({
+    jo10_matches_v1: JSON.stringify([mk(1, '2025-09-01'), newer, older, fresh]),
+    [Store.LS_META]: JSON.stringify({ known: ['1', '2', '3', '6'], ops: { 2: 'put', 3: 'put', 4: 'put', 1: 'del' }, pending: { 2: newer, 3: older, 4: fresh }, quarantine: {} }),
+    [Config.LS_SQUAD]: JSON.stringify(Object.assign({}, SQUAD, { updatedAt: 1 })),
+  });
+  // de lokale cache had wedstrijd 1 verwijderd (del) — die staat nu nog bij 1 in de cache-array; maakt niet uit
+  const fb = makeFakeFirebase({ initial: {
+    jo10_matches: [mk(1, '2025-09-01')], 'jo10_meta/moved': true,
+    [`t/${KEY}/matches`]: [mk(1, '2025-09-01', { updatedAt: 10 }), mk(2, '2025-09-02', { updatedAt: 200 }), mk(3, '2025-09-03', { updatedAt: 300, notitie: 'server nieuwer' }), mk(7, '2025-09-07')],
+    [`t/${KEY}/squad`]: SQUAD,
+  } });
+  setup({ firebase: fb, localStorage: ls });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.getStatus(), 'locked');
+  const r = await Store.useKey(`https://x.nl/app/#k=${KEY}`);
+  await settle();
+  assert.deepEqual(r, { ok: true, state: 'ok' });
+  assert.equal(ls.data[Config.LS_KEY], KEY);
+  assert.equal(Store.needsKey(), false);
+  assert.equal(Store.getStatus(), 'synced');
+  const srv = fb.server[`t/${KEY}/matches`];
+  const byId = id => srv.find(m => m.id === id);
+  assert.ok(byId(1), 'oude verwijdering niet doorgezet');
+  assert.equal(byId(2).notitie, 'lokaal nieuwer');
+  assert.equal(byId(3).notitie, 'server nieuwer');
+  assert.equal(byId(4).notitie, 'alleen lokaal', 'nieuwe lokale wedstrijd wel doorgezet');
+  assert.ok(byId(7));
+  assert.ok(Store.getTrash().some(t => t.match.id === 3 && t.reason === 'oud'), 'verouderde lokale versie in de prullenbak');
+  assert.deepEqual(Store.getMatches().map(m => m.id), [1, 2, 3, 4, 7]);
+  assert.deepEqual(oldWrites(fb), []);
+  assert.equal(Store._state().meta.scope, KEY);
+});
+
+test('sleutelwissel: lokale selectiewijziging alleen doorzetten als die nieuwer is', async () => {
+  for (const [localAt, expectPushed] of [[1, false], [99, true]]) {
+    const ls = fakeLS({
+      [Config.LS_SQUAD]: JSON.stringify({ players: [{ name: 'Lokaal' }], settings: { periods: 4, minutes: 50 }, updatedAt: localAt }),
+      [Store.LS_META]: JSON.stringify({ known: [], ops: {}, pending: {}, quarantine: {}, squadDirty: true }),
+      [Config.LS_KEY]: KEY,
+    });
+    const fb = makeFakeFirebase({ initial: { [`t/${KEY}/squad`]: SQUAD } });
+    setup({ firebase: fb, localStorage: ls });
+    await Store.init({});
+    await settle();
+    assert.equal(fb.server[`t/${KEY}/squad`].players[0].name, expectPushed ? 'Lokaal' : 'Noud', `updatedAt ${localAt}`);
+    assert.equal(Store.getSquad().players[0].name, expectPushed ? 'Lokaal' : 'Noud');
+  }
+});
+
+test('onbekende sleutel (team bestaat niet) → niet gebruiken, terug naar vorige toestand', async () => {
+  const fb = makeFakeFirebase({ initial: { jo10_matches: [mk(1, '2025-09-01')], 'jo10_meta/moved': true } });
+  const ls = setup({ firebase: fb, keyWaitMs: 500 });
+  await Store.init({});
+  await settle();
+  const r = await Store.useKey('Zz9yXx8wVv7uTt6sRr5qPp4o');
+  await settle();
+  assert.equal(r.ok, false);
+  assert.equal(r.state, 'unknown');
+  assert.match(r.error, /onbekend/);
+  assert.equal(Store.getKey(), '');
+  assert.equal(ls.data[Config.LS_KEY], undefined);
+  assert.equal(Store.lockReason(), 'moved');
+  assert.deepEqual(fb.log.writes, [], 'geen lege selectie gezaaid onder een verkeerde sleutel');
+  const bad = await Store.useKey('geen link');
+  assert.equal(bad.state, 'invalid');
+});
+
+test('opgeslagen sleutel van een onbekend team → op slot (unknown), niets geschreven', async () => {
+  const ls = fakeLS({ [Config.LS_KEY]: KEY, [Config.LS_SQUAD]: JSON.stringify(SQUAD), jo10_matches_v1: JSON.stringify([mk(1, '2025-09-01')]) });
+  const fb = makeFakeFirebase({ initial: {} });
+  setup({ firebase: fb, localStorage: ls });
+  await Store.init({});
+  await settle();
+  assert.equal(Store.lockReason(), 'unknown');
+  assert.equal(Store.getStatus(), 'locked');
+  assert.deepEqual(fb.log.writes, []);
+});
+
+test('sleutel zonder verbinding: useKey accepteert (timeout), team wordt gecontroleerd zodra online', async () => {
+  const fb = makeFakeFirebase({ connected: false, initial: { [`t/${KEY}/squad`]: SQUAD, [`t/${KEY}/matches`]: [mk(1, '2025-09-01')] } });
+  setup({ firebase: fb, keyWaitMs: 30 });
+  await Store.init({});
+  const r = await Store.useKey(KEY);
+  assert.deepEqual(r, { ok: true, state: 'timeout' });
+  await Store.saveMatch(mk(2, '2025-09-02'));
+  fb.setConnected(true);
+  await settle(10);
+  assert.equal(Store.getStatus(), 'synced');
+  assert.deepEqual(fb.server[`t/${KEY}/matches`].map(m => m.id), [1, 2]);
+  assert.deepEqual(oldWrites(fb), []);
+});
+
+test('checkTeamData: alles wat de app maakt is geldig; rommel wordt benoemd', async () => {
+  setup({});
+  await Store.init({});
+  const full = await Store.saveMatch(mk(1, '2025-09-01', {
+    aanwezig: ['Abel', 'Noud'], keepers: ['Abel', null, 'Noud'], goals: [{ team: 'home', minute: 3, by: 'James' }, { team: 'away', minute: null, by: null }],
+    notitie: 'x'.repeat(2000), formatie: '2-2-1', format: { formation: { K: 1, V: 2, M: 2, S: 1 } }, score: { home: 2, away: 1 },
+  }));
+  const six = await Store.saveMatch(Object.assign(mk(2, ''), { periodes: [{ posities: { A: 'K', B: 'V', C: 'V', D: 'M', E: 'S', F: 'S' }, wissels: [] }] }));
+  const legacy = { id: '17', titel: 'JO10 vs Oud', datum: '2025-01-01', periodes: [{ posities: { A: 'K' }, subs: ['B'] }], score: null };
+  const squad = Store.normalizeSquad(Object.assign({}, SQUAD, { trainers: [{ name: 'Joris', role: 'hoofdtrainer' }] }));
+  assert.deepEqual(Store.checkTeamData([full, six, legacy], squad), []);
+  assert.deepEqual(Store.checkTeamData([], Store.getSquad()), []);
+  const probs = Store.checkTeamData([
+    Object.assign({}, full, { datum: '1-9-2025' }),
+    { id: 3, tegenstander: 'Leeg', datum: '2025-09-03', periodes: [] },
+    Object.assign({}, full, { tegenstander: 'Obj', extra: { a: 1 } }),
+  ], { players: [{ name: 'x'.repeat(41) }] });
+  assert.equal(probs.length, 4, probs.join(' | '));
+  assert.ok(probs.some(p => /datum "1-9-2025"/.test(p)));
+  assert.ok(probs.some(p => /Leeg.*geen periodes/.test(p)));
+  assert.ok(probs.some(p => /Obj.*onbekend veld extra/.test(p)));
+  assert.ok(probs.some(p => /selectie: instellingen ontbreken/.test(p)));
+  assert.deepEqual(Store.checkTeamData([], { players: [{ name: 'x'.repeat(41) }], settings: { periods: 4, minutes: 50 } }),
+    ['selectie: speler 1: naam ontbreekt of is te lang']);
 });
