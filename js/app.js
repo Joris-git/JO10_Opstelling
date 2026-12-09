@@ -19,7 +19,7 @@
   const FIELD = ['K', 'V', 'M', 'S'];
 
   const FALLBACK_CFG = {
-    APP_NAME: 'JO10 Opstelling', TEAM_NAME: 'JO10', MIN_PLAYERS: 4,
+    APP_NAME: 'Wisselwijs', TEAM_NAME: 'JO10', MIN_PLAYERS: 4,
     DEFAULT_SQUAD: { players: [], settings: { periods: 4, minutes: 50 } },
     POSITIONS: {
       K: { code: 'K', label: 'Keeper', short: 'K', icon: '🧤', color: '#f59e0b' },
@@ -1300,7 +1300,7 @@
     T.markSeen();
     if (S.tourHint) { S.tourHint = false; if (S.screen === 'start') renderStart(); }
     T.open({
-      name: me(), players: St.activePlayers(), next: tourNext(), team: TEAM(), appName: C().APP_NAME || 'JO10 Opstelling',
+      name: me(), players: St.activePlayers(), next: tourNext(), team: TEAM(), appName: C().APP_NAME || 'Wisselwijs',
       onInvite: () => openInvite(),
       onClose: () => { if (o.auto) scheduleAskMe(); },
     });
@@ -2499,7 +2499,7 @@
           <li><b>“Liever niet”</b>-posities worden zoveel mogelijk vermeden. Wie bijvoorbeeld geen spits speelt, verdeelt zijn tijd <b>eerlijk over verdediging én middenveld</b>.</li>
           <li>Niet tevreden? <b>Ruil</b> spelers met twee tikken, <b>zet vast</b> wat goed is 🔒 en kies <b>🔀 Ander schema</b>.</li>
         </ul></details></div>
-      <p class="footer-note">${esc(C().APP_NAME || 'JO10 Opstelling')} · v2</p>
+      <p class="footer-note">${esc(C().APP_NAME || 'Wisselwijs')} · v2</p>
     </div>`;
   }
   function calTeamHTML() {

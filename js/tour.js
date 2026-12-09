@@ -159,7 +159,7 @@
     const name = String(o.name || '').trim();
     const a = { name, names: nameList(o.players), next: o.next || null, team: o.team || 'JO10' };
     return [
-      { id: 'welkom', kicker: name ? `Hoi ${esc(name)} 👋` : 'Welkom 👋', title: `${esc(o.appName || 'JO10 Opstelling')}`,
+      { id: 'welkom', kicker: name ? `Hoi ${esc(name)} 👋` : 'Welkom 👋', title: `${esc(o.appName || 'Wisselwijs')}`,
         text: '<b>Eerlijk wisselen zonder gedoe.</b> In een minuutje zie je hoe het werkt.',
         bullets: ['⚖️ Iedereen evenveel speeltijd', '⏱️ Live klok en wissels langs de lijn', '🤝 Samen met de andere trainer'], art: artWelkom(a) },
       { id: 'start', kicker: '🏠 Start', title: 'Je volgende wedstrijd staat klaar',
