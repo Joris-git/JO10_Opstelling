@@ -636,10 +636,21 @@
   //   history:  [Match] eerdere wedstrijden; telt alleen `aanvoerder` (en `datum` voor "laatst")
   //   upcoming: [{ datum, fixed: naam|null, candidates: [naam]|null }] komende wedstrijden in volgorde;
   //             fixed = al gekozen aanvoerder, candidates = wie er kan zijn (bv. de aanwezigen), null = iedereen
-  // → { plan: [naam|null] per upcoming, counts: { [naam]: { n, last } } (alleen uit history) }
+  // → { plan: [naam|null] per upcoming, counts: { [naam]: { n, last } } (alleen uit history), order: [naam] (volgorde bij gelijkstand) }
   function captainPlan(opts) {
     const o = opts || {};
-    const players = uniq((Array.isArray(o.players) ? o.players : []).filter(n => typeof n === 'string' && n));
+    let players = uniq((Array.isArray(o.players) ? o.players : []).filter(n => typeof n === 'string' && n));
+    // De rij begint bij de allereerste aanvoerder (vroegste datum): kies je die zelf (bv. iemand halverwege het alfabet),
+    // dan gaat de beurt daarna verder vanaf die speler en loopt rond (… → laatste → eerste → …).
+    let first = null, firstDate = null;
+    const consider = (name, datum) => {
+      if (!players.includes(name)) return;
+      const d = typeof datum === 'string' ? datum : '';
+      if (firstDate === null || d < firstDate) { first = name; firstDate = d; }
+    };
+    (Array.isArray(o.history) ? o.history : []).forEach(m => { if (m && typeof m.aanvoerder === 'string') consider(m.aanvoerder, m.datum); });
+    (Array.isArray(o.upcoming) ? o.upcoming : []).forEach(u => { if (u && u.fixed) consider(u.fixed, u.datum || '9999-12-31'); });
+    if (first) { const i = players.indexOf(first); players = players.slice(i).concat(players.slice(0, i)); }
     const order = new Map(players.map((n, i) => [n, i]));
     const st = new Map(players.map(n => [n, { n: 0, last: '' }]));
     const bump = (name, datum) => {
@@ -665,7 +676,7 @@
       bump(best, u.datum || '9999-12-31');
       return best;
     });
-    return { plan, counts };
+    return { plan, counts, order: players };
   }
 
   JO10.Scheduler = {

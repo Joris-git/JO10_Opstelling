@@ -45,7 +45,7 @@ test('captainPlan: onbekende namen (gasten, oud-spelers) tellen niet; lege kandi
 });
 
 test('captainPlan: deterministisch en zonder invoer veilig', () => {
-  assert.deepEqual(Scheduler.captainPlan({}), { plan: [], counts: {} });
+  assert.deepEqual(Scheduler.captainPlan({}), { plan: [], counts: {}, order: [] });
   const a = Scheduler.captainPlan({ players: P, history: [m('2026-10-01', 'Cor')], upcoming: [{ datum: 'x' }, { datum: 'y' }] });
   const b = Scheduler.captainPlan({ players: P, history: [m('2026-10-01', 'Cor')], upcoming: [{ datum: 'x' }, { datum: 'y' }] });
   assert.deepEqual(a, b);
@@ -89,4 +89,24 @@ test('Config: vier aanvoerderstaken met moment', () => {
   const C = require('../js/config.js');
   assert.deepEqual(C.CAPTAIN_TASKS.map(t => t.when), ['voor', 'tijdens', 'tijdens', 'na']);
   assert.ok(C.CAPTAIN_TASKS.every(t => t.icon && t.titel && t.tekst));
+});
+
+test('captainPlan: begin je zelf bij iemand (eerste aanvoerder), dan gaat de rij vanaf die speler verder en loopt rond', () => {
+  const players = ['Arno', 'Benno', 'Boris', 'Cor', 'Gilles', 'Ivo'];
+  const up = Array.from({ length: 6 }, (_, i) => ({ datum: `2026-12-${12 + i}` }));
+  up[0].fixed = 'Boris';                                    // trainer kiest Boris voor de eerste wedstrijd
+  const r = Scheduler.captainPlan({ players, history: [], upcoming: up });
+  assert.deepEqual(r.plan, ['Boris', 'Cor', 'Gilles', 'Ivo', 'Arno', 'Benno']);
+  assert.deepEqual(r.order, ['Boris', 'Cor', 'Gilles', 'Ivo', 'Arno', 'Benno']);
+  // zelfde als Boris al in de geschiedenis staat
+  const h = Scheduler.captainPlan({ players, history: [m('2026-12-05', 'Boris')], upcoming: up.slice(1).map(u => ({ datum: u.datum })) });
+  assert.deepEqual(h.plan, ['Cor', 'Gilles', 'Ivo', 'Arno', 'Benno']);
+});
+
+test('captainPlan: iemand anders kiezen dan het rooster → de overgeslagen speler is daarna aan de beurt, de rest schuift door', () => {
+  const players = ['Arno', 'Benno', 'Boris', 'Cor'];
+  const history = [m('2026-11-01', 'Arno')];
+  // rooster zegt Benno; trainer kiest Cor
+  const r = Scheduler.captainPlan({ players, history, upcoming: [{ datum: '2026-11-08', fixed: 'Cor' }, { datum: '2026-11-15' }, { datum: '2026-11-22' }, { datum: '2026-11-29' }] });
+  assert.deepEqual(r.plan, ['Cor', 'Benno', 'Boris', 'Arno']);
 });
