@@ -89,7 +89,7 @@ test('opslag die gooit (privémodus) → geen crash, gedrag als leeg toestel', (
 
 test('slides: 7 kaarten, begroeting met naam, alle dynamische tekst ge-escaped', () => {
   const evil = '<img src=x onerror=alert(1)>';
-  const list = Tour.slides({ name: evil, players: [evil, 'Bram'], next: { tegenstander: evil, when: evil, chip: evil }, team: evil });
+  const list = Tour.slides({ name: evil, players: [evil, 'Boris'], next: { tegenstander: evil, when: evil, chip: evil }, team: evil });
   assert.equal(list.length, 7);
   assert.deepEqual(list.map(s => s.id), ['welkom', 'start', 'maken', 'aanpassen', 'bord', 'live', 'samen']);
   const all = list.map(s => [s.kicker, s.title, s.text, (s.bullets || []).join(''), s.art].join('')).join('');
@@ -101,7 +101,7 @@ test('slides: 7 kaarten, begroeting met naam, alle dynamische tekst ge-escaped',
 test('slides: zonder naam/spelers → "Welkom" en voorbeeldnamen', () => {
   const list = Tour.slides({});
   assert.equal(list[0].kicker, 'Welkom 👋');
-  assert.match(list[3].art, /Noud/);
+  assert.match(list[3].art, /Niels/);
   list.forEach(s => {
     assert.ok(s.title && s.text, `kaart ${s.id} heeft titel en tekst`);
     assert.ok(!s.bullets || s.bullets.length <= 3, `kaart ${s.id}: max 3 punten`);

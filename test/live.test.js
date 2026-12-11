@@ -149,21 +149,21 @@ test('lineupOf sorteert K, V, M, S', () => {
 });
 
 test('diffPeriods: eruit/erin gekoppeld op positie, en positiewissels', () => {
-  const p1 = { posities: { James: 'K', Coen: 'V', Bastiaan: 'V', Izzy: 'M', Noud: 'S', Abel: 'S' }, wissels: ['Bram', 'Giulio'] };
-  const p2 = { posities: { James: 'K', Bastiaan: 'V', Giulio: 'V', Coen: 'M', Bram: 'S', Abel: 'S' }, wissels: ['Noud', 'Izzy'] };
+  const p1 = { posities: { Jelle: 'K', Cor: 'V', Benno: 'V', Ivo: 'M', Niels: 'S', Arno: 'S' }, wissels: ['Boris', 'Gilles'] };
+  const p2 = { posities: { Jelle: 'K', Benno: 'V', Gilles: 'V', Cor: 'M', Boris: 'S', Arno: 'S' }, wissels: ['Niels', 'Ivo'] };
   const d = Live.diffPeriods(p1, p2);
-  assert.deepEqual(d.off.sort(), ['Izzy', 'Noud']);
-  assert.deepEqual(d.on.sort(), ['Bram', 'Giulio']);
+  assert.deepEqual(d.off.sort(), ['Ivo', 'Niels']);
+  assert.deepEqual(d.on.sort(), ['Boris', 'Gilles']);
   assert.deepEqual(d.swaps, [
-    { off: 'Izzy', on: 'Giulio', pos: 'V' },
-    { off: 'Noud', on: 'Bram', pos: 'S' },
+    { off: 'Ivo', on: 'Gilles', pos: 'V' },
+    { off: 'Niels', on: 'Boris', pos: 'S' },
   ]);
-  assert.deepEqual(d.moves, [{ name: 'Coen', from: 'V', to: 'M' }]);
+  assert.deepEqual(d.moves, [{ name: 'Cor', from: 'V', to: 'M' }]);
   assert.equal(d.none, false);
 
   const lines = Live.describeDiff(d);
-  assert.ok(lines.includes('Noud eruit → Bram erin (Spits)'));
-  assert.ok(lines.includes('Coen: Verdediger → Middenvelder'));
+  assert.ok(lines.includes('Niels eruit → Boris erin (Spits)'));
+  assert.ok(lines.includes('Cor: Verdediger → Middenvelder'));
 });
 
 test('diffPeriods: identiek → none; keeperwissel op het veld is een move', () => {
@@ -186,12 +186,12 @@ test('score: goal toevoegen, scorer zetten, ongedaan maken', () => {
   let m = { id: 1, score: null };
   m = Live.addGoal(m, 'home', 3, null);
   m = Live.addGoal(m, 'away', 9, null);
-  m = Live.addGoal(m, 'home', 20, 'Bram');
+  m = Live.addGoal(m, 'home', 20, 'Boris');
   assert.deepEqual(m.score, { home: 2, away: 1 });
   assert.equal(m.goals.length, 3);
-  m = Live.setScorer(m, 0, 'Noud');
-  assert.equal(m.goals[0].by, 'Noud');
-  assert.deepEqual(Live.scorers(m), [{ name: 'Bram', count: 1 }, { name: 'Noud', count: 1 }]);
+  m = Live.setScorer(m, 0, 'Niels');
+  assert.equal(m.goals[0].by, 'Niels');
+  assert.deepEqual(Live.scorers(m), [{ name: 'Boris', count: 1 }, { name: 'Niels', count: 1 }]);
   m = Live.undoLastGoal(m);
   assert.deepEqual(m.score, { home: 1, away: 1 });
   m = Live.undoLastGoal(Live.undoLastGoal(m));
@@ -209,10 +209,10 @@ test('score: oorspronkelijke match wordt niet gemuteerd', () => {
 
 test('scorers: Onbekend achteraan bij gelijk aantal, aantallen gesorteerd', () => {
   const m = { goals: [
-    { team: 'home', by: null }, { team: 'home', by: 'Bram' }, { team: 'home', by: 'Bram' },
-    { team: 'away', by: null }, { team: 'home', by: 'Abel' },
+    { team: 'home', by: null }, { team: 'home', by: 'Boris' }, { team: 'home', by: 'Boris' },
+    { team: 'away', by: null }, { team: 'home', by: 'Arno' },
   ] };
-  assert.deepEqual(Live.scorers(m), [{ name: 'Bram', count: 2 }, { name: 'Abel', count: 1 }, { name: null, count: 1 }]);
+  assert.deepEqual(Live.scorers(m), [{ name: 'Boris', count: 2 }, { name: 'Arno', count: 1 }, { name: null, count: 1 }]);
 });
 
 test('persistentie: per wedstrijd opgeslagen, opruimen van oude state', () => {

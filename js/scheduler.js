@@ -258,7 +258,7 @@
       debt = Math.max(-DEBT_CLIP, Math.min(DEBT_CLIP, debt));
       let mask = 0;
       avoidOf(name).forEach(c => { mask |= 1 << IDX[c]; });
-      // Seizoensbalans: wie linies vermijdt (bv. Bastiaan geen spits), verdeelt zijn tijd GELIJK over de linies die
+      // Seizoensbalans: wie linies vermijdt (bv. Benno geen spits), verdeelt zijn tijd GELIJK over de linies die
       // overblijven (V/M → 50/50) in plaats van de formatieverhouding (die zou hem vooral laten verdedigen).
       const allowed = ['V', 'M', 'S'].filter(c => !((mask >> IDX[c]) & 1));
       const share = allowed.length && allowed.length < 3

@@ -55,7 +55,7 @@
   // ═══════════════════════════════════════════════════════════════════
   // Inhoud (7 kaarten)
   // ═══════════════════════════════════════════════════════════════════
-  const FALLBACK_NAMES = ['Noud', 'Bram', 'Izzy', 'Coen', 'James', 'Abel', 'Giulio', 'Bastiaan'];
+  const FALLBACK_NAMES = ['Niels', 'Boris', 'Ivo', 'Cor', 'Jelle', 'Arno', 'Gilles', 'Benno'];
   function nameList(players) {
     const out = [];
     (Array.isArray(players) ? players : []).forEach(p => {

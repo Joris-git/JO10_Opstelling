@@ -7,10 +7,13 @@ Primair gebruik: **telefoon langs de lijn** (iPhone Safari), soms desktop.
 - Naam in de app: **Wisselwijs** (`Config.APP_NAME`). Icoon: `icons/icon.svg` (bron) + PNG's (180 apple-touch, 192, 512,
   512 maskable, 32 favicon) en `manifest.webmanifest` (naam, kleuren, iconen voor "Zet op beginscherm").
 - `index.html` — app (v2). Laadt klassieke `<script>`-bestanden (geen ES-modules, zodat ook `file://` werkt).
-- `v1.html` — de oude app, ongewijzigd bewaard. Niet aanpassen. Leest de oude open paden en werkt dus **niet meer** zodra
-  de eindregels (`database.rules.json`, stap 3 van `BEVEILIGING.md`) gepubliceerd zijn; de link ernaar staat niet meer in de app.
+- `v1.html` (de oude app) is verwijderd: hij werkte niet meer na de eindregels en bevatte echte spelersnamen.
+  Het datamodel blijft v1-compatibel (array + `titel`), zodat oude records en Excel-imports blijven werken.
 - Geen frameworks. Externe libs alleen via CDN met vaste versie: SheetJS `xlsx@0.18.5` (cdnjs),
   Firebase compat `10.12.2` (jsdelivr). De app moet blijven werken als Firebase/CDN niet laadt (offline).
+
+- **Geen echte namen van kinderen in de code** (de repository is openbaar). Voorbeelden en tests gebruiken verzonnen namen
+  (Arno, Benno, Boris, Cor, Gilles, Ivo, Jelle, Niels…); de echte selectie staat alleen in Firebase.
 
 ## Bestanden en eigenaarschap
 
@@ -110,7 +113,7 @@ Squad = {
   updatedAt: number,
 }
 ```
-`avoid` = posities die deze speler liever niet speelt (bv. Bastiaan: `['S']`; `'K'` = niet als keeper voorstellen).
+`avoid` = posities die deze speler liever niet speelt (bv. Benno: `['S']`; `'K'` = niet als keeper voorstellen).
 Als `jo10_squad` niet bestaat of niet leesbaar/schrijfbaar is (database-rules!) → `Config.DEFAULT_SQUAD`/lokale kopie gebruiken.
 Trainer van dít toestel ("Wie ben jij?"): localStorage `jo10_me_v2` (`Config.LS_ME`), via `Store.getMe()/setMe()`.
 `Store.addTrainer()` voegt een trainer toe; is `jo10_squad` nog niet van de server gelezen, dan wordt hij pas samengevoegd
@@ -138,7 +141,7 @@ generate({
 }) → { periodes: [{posities, wissels}], cost: number, warnings: [string], fairness: {...} }
 
 evaluate(periodes, { players, keepers, history, squad, formation }) → {
-  warnings: [string],         // Nederlandstalig, bv. "Noud staat twee periodes achter elkaar wissel (P2 en P3)"
+  warnings: [string],         // Nederlandstalig, bv. "Niels staat twee periodes achter elkaar wissel (P2 en P3)"
   perPlayer: { [naam]: { field: n, sub: n, K: n, V: n, M: n, S: n } },
   score: 0..100,              // eerlijkheidsscore voor deze wedstrijd
 }
@@ -278,7 +281,7 @@ de trainingenpagina van de club. Elk seizoen `seasonStart` en `holidays` bijwerk
   is nu minder vaak wissel); niet meer dan ~helft van de periodes (`max(2, ceil(P/2))`, bij 2–4 periodes 2) dezelfde veldpositie
   per wedstrijd; seizoensbalans V:M:S volgens de formatie van de wedstrijd (2-1-2 → 2:1:2, 2-2-1 → 2:2:1);
   `avoid`-posities vermijden (zwaar); wie `avoid`-linies heeft, verdeelt zijn seizoenstijd **gelijk over de overige linies**
-  (Bastiaan, geen spits → V:M = 50:50, niet de formatieverhouding 2:1) en wisselt per wedstrijd tussen die linies
+  (Benno, geen spits → V:M = 50:50, niet de formatieverhouding 2:1) en wisselt per wedstrijd tussen die linies
   (`W.VARIETY_AVOID`); spelers zonder `avoid` krijgen exact dezelfde schema's als voorheen (golden test); wie vorige wedstrijd in P1 wissel was, begint nu niet als wissel;
   liefst niet elke periode van positie wisselen (rust/continuïteit).
 

@@ -117,7 +117,7 @@
     };
   }
 
-  /** Nederlandse zinnen voor een diff, bv. "Noud eruit → Bram erin (Spits)". */
+  /** Nederlandse zinnen voor een diff, bv. "Niels eruit → Boris erin (Spits)". */
   function describeDiff(diff) {
     const lines = [];
     diff.swaps.forEach(s => {
