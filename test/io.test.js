@@ -14,10 +14,10 @@ function match(extra = {}) {
     id: 1760000000000, titel: 'JO10 vs FC Stein (🏠 Thuis)', datum: '2025-10-11', tegenstander: 'FC Stein', thuisUit: 'thuis',
     score: null,
     periodes: [
-      { posities: { Abel: 'K', Noud: 'V', Bram: 'V', Coen: 'M', James: 'S', Izzy: 'S' }, wissels: ['Giulio', 'Bastiaan'] },
-      { posities: { Abel: 'K', Giulio: 'V', Bastiaan: 'V', Noud: 'M', Bram: 'S', Coen: 'S' }, wissels: ['James', 'Izzy'] },
-      { posities: { Noud: 'K', James: 'V', Izzy: 'V', Giulio: 'M', Bastiaan: 'S', Abel: 'S' }, wissels: ['Bram', 'Coen'] },
-      { posities: { Noud: 'K', Bram: 'V', Coen: 'V', James: 'M', Izzy: 'S', Giulio: 'S' }, wissels: ['Abel', 'Bastiaan'] },
+      { posities: { Arno: 'K', Niels: 'V', Boris: 'V', Cor: 'M', Jelle: 'S', Ivo: 'S' }, wissels: ['Gilles', 'Benno'] },
+      { posities: { Arno: 'K', Gilles: 'V', Benno: 'V', Niels: 'M', Boris: 'S', Cor: 'S' }, wissels: ['Jelle', 'Ivo'] },
+      { posities: { Niels: 'K', Jelle: 'V', Ivo: 'V', Gilles: 'M', Benno: 'S', Arno: 'S' }, wissels: ['Boris', 'Cor'] },
+      { posities: { Niels: 'K', Boris: 'V', Cor: 'V', Jelle: 'M', Ivo: 'S', Gilles: 'S' }, wissels: ['Arno', 'Benno'] },
     ],
   }, extra);
 }
@@ -27,12 +27,12 @@ test('parseRows: v1-formaat met "Wedstrijd"-blokken, aliassen, hoofdletterongevo
   const rows = [
     ['Wedstrijd 1 - VV Geleen'],
     HDR,
-    ['0-12.5', 'abel', 'NOUD', 'Bram', 'Coen', 'jms', 'Izzy', 'bas', 'Giulio'],
-    ['12.5-25', 'Abel', 'Giulio', 'Bas', 'Noud', 'Bram', 'Coen', 'James', 'Izzy'],
+    ['0-12.5', 'arno', 'NIELS', 'Boris', 'Cor', 'jel', 'Ivo', 'ben', 'Gilles'],
+    ['12.5-25', 'Arno', 'Gilles', 'Ben', 'Niels', 'Boris', 'Cor', 'Jelle', 'Ivo'],
     [],
     ['Wedstrijd 2'],
     HDR,
-    ['0-12.5', 'Coen', 'Noud', 'Bram', 'Abel', 'James', 'Izzy', 'Pietje', ''],
+    ['0-12.5', 'Cor', 'Niels', 'Boris', 'Arno', 'Jelle', 'Ivo', 'Pietje', ''],
   ];
   const { matches, warnings } = IO.parseRows(rows, SQUAD, { now: 100 });
   assert.equal(matches.length, 2);
@@ -41,10 +41,10 @@ test('parseRows: v1-formaat met "Wedstrijd"-blokken, aliassen, hoofdletterongevo
   assert.equal(b.id, 101);
   assert.equal(a.titel, 'Wedstrijd 1 - VV Geleen');
   assert.equal(a.periodes.length, 2);
-  assert.deepEqual(a.periodes[0].posities, { Abel: 'K', Noud: 'V', Bram: 'V', Coen: 'M', James: 'S', Izzy: 'S' });
-  assert.deepEqual(a.periodes[0].wissels, ['Bastiaan', 'Giulio']);
-  assert.ok(!('Bastiaan' in a.periodes[0].posities), 'wissels staan niet in posities');
-  assert.deepEqual(a.keepers, ['Abel', 'Abel']);
+  assert.deepEqual(a.periodes[0].posities, { Arno: 'K', Niels: 'V', Boris: 'V', Cor: 'M', Jelle: 'S', Ivo: 'S' });
+  assert.deepEqual(a.periodes[0].wissels, ['Benno', 'Gilles']);
+  assert.ok(!('Benno' in a.periodes[0].posities), 'wissels staan niet in posities');
+  assert.deepEqual(a.keepers, ['Arno', 'Arno']);
   assert.equal(a.aanwezig.length, 8);
   assert.equal(a.score, null);
   assert.equal(a.datum, '');
@@ -56,11 +56,11 @@ test('parseRows: v1-formaat met "Wedstrijd"-blokken, aliassen, hoofdletterongevo
 test('parseRows: Wedstrijd-titel zonder kopregel en v1-titel met datum in kolom 2', () => {
   const rows = [
     ['Wedstrijd 3'],
-    ['0-12.5', 'Abel', 'Noud', 'Bram', 'Coen', 'James', 'Izzy', 'Bastiaan', 'Giulio'],
+    ['0-12.5', 'Arno', 'Niels', 'Boris', 'Cor', 'Jelle', 'Ivo', 'Benno', 'Gilles'],
     [],
     ['JO10 vs RKVV Born (✈️ Uit)', '04-10-2025'],
     HDR,
-    ['0-12.5', 'Abel', 'Noud', 'Bram', 'Coen', 'James', 'Izzy', 'Bastiaan', 'Giulio'],
+    ['0-12.5', 'Arno', 'Niels', 'Boris', 'Cor', 'Jelle', 'Ivo', 'Benno', 'Gilles'],
   ];
   const { matches } = IO.parseRows(rows, SQUAD);
   assert.equal(matches.length, 2);
@@ -74,11 +74,11 @@ test('parseRows: datums als Excel-serienummer of Date, lege cellen en streepjes'
   const rows = [
     ['JO10 vs A (🏠 Thuis)', 45941],
     HDR,
-    ['0-12.5', 'Abel', '—', '', 'Coen', 'James', null, '-', ''],
+    ['0-12.5', 'Arno', '—', '', 'Cor', 'Jelle', null, '-', ''],
   ];
   const { matches, warnings } = IO.parseRows(rows, SQUAD);
   assert.equal(matches[0].datum, '2025-10-11');
-  assert.deepEqual(matches[0].periodes[0].posities, { Abel: 'K', Coen: 'M', James: 'S' });
+  assert.deepEqual(matches[0].periodes[0].posities, { Arno: 'K', Cor: 'M', Jelle: 'S' });
   assert.deepEqual(matches[0].periodes[0].wissels, []);
   assert.deepEqual(warnings, []);
   assert.equal(IO.parseDate(new Date(2025, 9, 11)), '2025-10-11');
@@ -88,9 +88,9 @@ test('parseRows: datums als Excel-serienummer of Date, lege cellen en streepjes'
 });
 
 test('parseRows: eigen squad met extra spelers/aliassen', () => {
-  const squad = { players: [{ name: 'Sem', aliases: ['semmie'] }, { name: 'Abel' }] };
-  const { matches, warnings } = IO.parseRows([['Wedstrijd x'], HDR, ['', 'SEMMIE', 'abel']], squad);
-  assert.deepEqual(matches[0].periodes[0].posities, { Sem: 'K', Abel: 'V' });
+  const squad = { players: [{ name: 'Sem', aliases: ['semmie'] }, { name: 'Arno' }] };
+  const { matches, warnings } = IO.parseRows([['Wedstrijd x'], HDR, ['', 'SEMMIE', 'arno']], squad);
+  assert.deepEqual(matches[0].periodes[0].posities, { Sem: 'K', Arno: 'V' });
   assert.deepEqual(warnings, []);
 });
 
@@ -109,7 +109,7 @@ test('buildSchemaRows heeft v1-kolommen en is weer te importeren (round-trip)', 
   // gesorteerd op datum: m2 eerst
   assert.deepEqual(rows[0], ['JO10 vs VV Geleen (✈️ Uit)', '20-09-2025', 'Uitslag 3-2']);
   assert.deepEqual(rows[1], HDR);
-  assert.deepEqual(rows[2], ['0-12.5', 'Abel', 'Noud', 'Bram', 'Coen', 'James', 'Izzy', 'Giulio', 'Bastiaan']);
+  assert.deepEqual(rows[2], ['0-12.5', 'Arno', 'Niels', 'Boris', 'Cor', 'Jelle', 'Ivo', 'Gilles', 'Benno']);
   assert.equal(rows[5][0], '37.5-50');
   assert.deepEqual(rows[6], []);
 
@@ -125,29 +125,29 @@ test('buildSchemaRows heeft v1-kolommen en is weer te importeren (round-trip)', 
   assert.equal(a.datum, '2025-10-11');
   assert.equal(a.score, null);
   assert.deepEqual(a.periodes, m1.periodes);
-  assert.deepEqual(a.keepers, ['Abel', 'Abel', 'Noud', 'Noud']);
+  assert.deepEqual(a.keepers, ['Arno', 'Arno', 'Niels', 'Niels']);
 });
 
 test('buildSchemaRows: extra wisselkolommen bij meer dan 2 wissels, legacy subs', () => {
   const m = {
     id: 1, datum: '2025-10-01', titel: 'Wedstrijd 1',
-    periodes: [{ posities: { Abel: 'K' }, subs: ['A', 'B', 'C'] }, { posities: { Bram: 'K' } }],
+    periodes: [{ posities: { Arno: 'K' }, subs: ['A', 'B', 'C'] }, { posities: { Boris: 'K' } }],
   };
   const rows = IO.buildSchemaRows([m], {});
   assert.deepEqual(rows[1], [...HDR, 'Wissel 3']);
   assert.deepEqual(rows[2].slice(7), ['A', 'B', 'C']);
   assert.equal(rows[2][0], '0-25');
-  const back = IO.parseRows(rows, { players: [{ name: 'Abel' }, { name: 'Bram' }, { name: 'A' }, { name: 'B' }, { name: 'C' }] });
+  const back = IO.parseRows(rows, { players: [{ name: 'Arno' }, { name: 'Boris' }, { name: 'A' }, { name: 'B' }, { name: 'C' }] });
   assert.deepEqual(back.matches[0].periodes[0].wissels, ['A', 'B', 'C']);
 });
 
 test('buildSeasonRows: totalen per speler', () => {
   const rows = IO.buildSeasonRows([match(), match({ id: 2, datum: '2025-10-18' })]);
   assert.deepEqual(rows[0], ['Speler', 'Wedstrijden', 'Periodes', 'K', 'V', 'M', 'S', 'W', 'Veld %']);
-  const abel = rows.find(r => r[0] === 'Abel');
-  assert.deepEqual(abel, ['Abel', 2, 8, 4, 0, 0, 2, 2, 75]);
+  const arno = rows.find(r => r[0] === 'Arno');
+  assert.deepEqual(arno, ['Arno', 2, 8, 4, 0, 0, 2, 2, 75]);
   assert.equal(rows.length, 9);
-  assert.deepEqual(rows.slice(1).map(r => r[0]), ['Abel', 'Bastiaan', 'Bram', 'Coen', 'Giulio', 'Izzy', 'James', 'Noud']);
+  assert.deepEqual(rows.slice(1).map(r => r[0]), ['Arno', 'Benno', 'Boris', 'Cor', 'Gilles', 'Ivo', 'Jelle', 'Niels']);
 });
 
 // ── exportExcel / importExcel met nep-SheetJS ──────────────────────────────
@@ -219,32 +219,32 @@ test('whatsappText: exacte opmaak', () => {
     '⚽ JO10 – FC Stein (🏠 thuis) za 11-10',
     '',
     '*Periode 1* (0–25 min)',
-    '🧤 Abel',
-    '🛡️ Noud, Bram',
-    '⚙️ Coen',
-    '⚡ James, Izzy',
-    '🪑 Giulio, Bastiaan',
+    '🧤 Arno',
+    '🛡️ Niels, Boris',
+    '⚙️ Cor',
+    '⚡ Jelle, Ivo',
+    '🪑 Gilles, Benno',
     '',
     '*Periode 2* (25–50 min)',
-    '🧤 Abel',
-    '🛡️ Giulio, Bastiaan',
-    '⚙️ Noud',
-    '⚡ Bram, Coen',
-    '🪑 James, Izzy',
+    '🧤 Arno',
+    '🛡️ Gilles, Benno',
+    '⚙️ Niels',
+    '⚡ Boris, Cor',
+    '🪑 Jelle, Ivo',
   ].join('\n'));
 });
 
 test('whatsappText: 4 periodes, uit, score en doelpuntenmakers; legacy zonder datum', () => {
   const m = match({ thuisUit: 'uit', datum: '2025-10-12', score: { home: 3, away: 1 },
-    goals: [{ team: 'home', by: 'Noud' }, { team: 'home', by: 'Noud' }, { team: 'away' }, { team: 'home', by: 'Izzy' }] });
+    goals: [{ team: 'home', by: 'Niels' }, { team: 'home', by: 'Niels' }, { team: 'away' }, { team: 'home', by: 'Ivo' }] });
   const txt = IO.whatsappText(m, { settings: { minutes: 50 } });
   assert.ok(txt.startsWith('⚽ JO10 – FC Stein (✈️ uit) zo 12-10\n\n*Periode 1* (0–12,5 min)\n'));
   assert.ok(txt.includes('*Periode 4* (37,5–50 min)'));
-  assert.ok(txt.endsWith('🏁 Uitslag: JO10 3–1 FC Stein\n⚽ Noud 2x, Izzy'));
+  assert.ok(txt.endsWith('🏁 Uitslag: JO10 3–1 FC Stein\n⚽ Niels 2x, Ivo'));
 
-  const legacy = { id: 1, titel: 'Wedstrijd 3', periodes: [{ posities: { Abel: 'K' }, subs: ['Noud'] }] };
+  const legacy = { id: 1, titel: 'Wedstrijd 3', periodes: [{ posities: { Arno: 'K' }, subs: ['Niels'] }] };
   const t2 = IO.whatsappText(legacy, {});
-  assert.equal(t2, '⚽ Wedstrijd 3\n\n*Periode 1* (0–50 min)\n🧤 Abel\n🪑 Noud');
+  assert.equal(t2, '⚽ Wedstrijd 3\n\n*Periode 1* (0–50 min)\n🧤 Arno\n🪑 Niels');
 });
 
 // ── PNG ────────────────────────────────────────────────────────────────────
@@ -344,8 +344,8 @@ test('exportPNG: deelblad via navigator.share als canShare', async () => {
     const texts = f.ops.filter(o => o[0] === 'fillText').map(o => o[1]);
     assert.ok(texts.includes('JO10 vs FC Stein'));
     assert.ok(texts.includes('Periode 4'));
-    assert.ok(texts.includes('Bastiaan'));
-    assert.ok(texts.includes('Giulio'));
+    assert.ok(texts.includes('Benno'));
+    assert.ok(texts.includes('Gilles'));
     assert.ok(texts.includes('🪑 WISSELS'));
     assert.ok(f.ops.some(o => o[0] === 'scale' && o[1] === 2));
   } finally { IO._resetEnv(); }
@@ -398,10 +398,10 @@ function match221(extra = {}) {
     id: 1760000000100, titel: 'JO10 vs RKSV (🏠 Thuis)', datum: '2025-11-01', tegenstander: 'RKSV', thuisUit: 'thuis',
     score: null, formatie: '2-2-1', format: { formation: { K: 1, V: 2, M: 2, S: 1 } },
     periodes: [
-      { posities: { Abel: 'K', Noud: 'V', Bram: 'V', Coen: 'M', James: 'M', Izzy: 'S' }, wissels: ['Giulio', 'Bastiaan'] },
-      { posities: { Abel: 'K', Giulio: 'V', Bastiaan: 'V', Noud: 'M', Bram: 'M', Coen: 'S' }, wissels: ['James', 'Izzy'] },
-      { posities: { Noud: 'K', James: 'V', Izzy: 'V', Giulio: 'M', Bastiaan: 'M', Abel: 'S' }, wissels: ['Bram', 'Coen'] },
-      { posities: { Noud: 'K', Bram: 'V', Coen: 'V', James: 'M', Abel: 'M', Izzy: 'S' }, wissels: ['Giulio', 'Bastiaan'] },
+      { posities: { Arno: 'K', Niels: 'V', Boris: 'V', Cor: 'M', Jelle: 'M', Ivo: 'S' }, wissels: ['Gilles', 'Benno'] },
+      { posities: { Arno: 'K', Gilles: 'V', Benno: 'V', Niels: 'M', Boris: 'M', Cor: 'S' }, wissels: ['Jelle', 'Ivo'] },
+      { posities: { Niels: 'K', Jelle: 'V', Ivo: 'V', Gilles: 'M', Benno: 'M', Arno: 'S' }, wissels: ['Boris', 'Cor'] },
+      { posities: { Niels: 'K', Boris: 'V', Cor: 'V', Jelle: 'M', Arno: 'M', Ivo: 'S' }, wissels: ['Gilles', 'Benno'] },
     ],
   }, extra);
 }
@@ -422,7 +422,7 @@ test('formatie: Excel-kopregel per wedstrijd (2-1-2 exact v1, 2-2-1 gegenereerd)
   assert.deepEqual(rows[1], HDR);
   const i = rows.findIndex((r, k) => k > 1 && r[0] === 'JO10 vs RKSV (🏠 Thuis)');
   assert.deepEqual(rows[i + 1], HDR_221);
-  assert.deepEqual(rows[i + 2], ['0-12.5', 'Abel', 'Noud', 'Bram', 'Coen', 'James', 'Izzy', 'Giulio', 'Bastiaan']);
+  assert.deepEqual(rows[i + 2], ['0-12.5', 'Arno', 'Niels', 'Boris', 'Cor', 'Jelle', 'Ivo', 'Gilles', 'Benno']);
 
   const { matches, warnings } = IO.parseRows(rows, SQUAD);
   assert.deepEqual(warnings, []);
@@ -433,7 +433,7 @@ test('formatie: Excel-kopregel per wedstrijd (2-1-2 exact v1, 2-2-1 gegenereerd)
   assert.deepEqual(y.periodes, b.periodes);
   assert.equal(y.formatie, '2-2-1');
   assert.deepEqual(y.format, { formation: { K: 1, V: 2, M: 2, S: 1 } });
-  assert.deepEqual(y.keepers, ['Abel', 'Abel', 'Noud', 'Noud']);
+  assert.deepEqual(y.keepers, ['Arno', 'Arno', 'Niels', 'Niels']);
 });
 
 test('formatie: alleen 2-1-2-wedstrijden → Excel exact als voorheen (v1-formaat)', () => {
@@ -451,11 +451,11 @@ test('formatie: WhatsApp en PNG voor 2-2-1', () => {
     'Formatie 2-2-1 (keeper, 2 verd., 2 midden, 1 spits)',
     '',
     '*Periode 1* (0–50 min)',
-    '🧤 Abel',
-    '🛡️ Noud, Bram',
-    '⚙️ Coen, James',
-    '⚡ Izzy',
-    '🪑 Giulio, Bastiaan',
+    '🧤 Arno',
+    '🛡️ Niels, Boris',
+    '⚙️ Cor, Jelle',
+    '⚡ Ivo',
+    '🪑 Gilles, Benno',
   ].join('\n'));
   // 2-1-2 krijgt geen formatieregel (ongewijzigde tekst)
   assert.ok(!IO.whatsappText(match(), {}).includes('Formatie'));

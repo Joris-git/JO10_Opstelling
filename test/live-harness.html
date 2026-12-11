@@ -40,14 +40,14 @@
       thuisUit: 'thuis',
       score: null,
       v: 2,
-      aanwezig: ['Noud', 'Bastiaan', 'James', 'Giulio', 'Bram', 'Coen', 'Izzy', 'Abel'],
-      keepers: ['James', 'James', 'Giulio', 'Giulio'],
+      aanwezig: ['Niels', 'Benno', 'Jelle', 'Gilles', 'Boris', 'Cor', 'Ivo', 'Arno'],
+      keepers: ['Jelle', 'Jelle', 'Gilles', 'Gilles'],
       goals: [],
       periodes: [
-        { posities: { James: 'K', Coen: 'V', Bastiaan: 'V', Izzy: 'M', Noud: 'S', Abel: 'S' }, wissels: ['Bram', 'Giulio'] },
-        { posities: { James: 'K', Bastiaan: 'V', Giulio: 'V', Coen: 'M', Bram: 'S', Abel: 'S' }, wissels: ['Noud', 'Izzy'] },
-        { posities: { Giulio: 'K', Noud: 'V', Izzy: 'V', Bastiaan: 'M', Bram: 'S', Coen: 'S' }, wissels: ['James', 'Abel'] },
-        { posities: { Giulio: 'K', James: 'V', Coen: 'V', Abel: 'M', Izzy: 'S', Noud: 'S' }, wissels: ['Bastiaan', 'Bram'] },
+        { posities: { Jelle: 'K', Cor: 'V', Benno: 'V', Ivo: 'M', Niels: 'S', Arno: 'S' }, wissels: ['Boris', 'Gilles'] },
+        { posities: { Jelle: 'K', Benno: 'V', Gilles: 'V', Cor: 'M', Boris: 'S', Arno: 'S' }, wissels: ['Niels', 'Ivo'] },
+        { posities: { Gilles: 'K', Niels: 'V', Ivo: 'V', Benno: 'M', Boris: 'S', Cor: 'S' }, wissels: ['Jelle', 'Arno'] },
+        { posities: { Gilles: 'K', Jelle: 'V', Cor: 'V', Arno: 'M', Ivo: 'S', Niels: 'S' }, wissels: ['Benno', 'Boris'] },
       ],
     };
     const settings = { periods: 4, minutes: 50 };
@@ -92,11 +92,11 @@
       if (h === 'empty') { empty = !empty; doMount(); }
       if (h === 'mount') doMount();
       if (h === 'remote') {
-        // Simuleer een assistent die op een ander toestel P2 aanpast (Noud ↔ Bram).
+        // Simuleer een assistent die op een ander toestel P2 aanpast (Niels ↔ Boris).
         const periodes = JSON.parse(JSON.stringify(current.periodes));
         const p2 = periodes[1];
-        delete p2.posities.Bram; p2.posities.Noud = 'S';
-        p2.wissels = p2.wissels.filter(n => n !== 'Noud').concat('Bram');
+        delete p2.posities.Boris; p2.posities.Niels = 'S';
+        p2.wissels = p2.wissels.filter(n => n !== 'Niels').concat('Boris');
         current = Object.assign({}, current, { periodes, updatedAt: Date.now() - 60000 });
         localStorage.setItem('harness_match', JSON.stringify(current));
         JO10.Live.update(current);

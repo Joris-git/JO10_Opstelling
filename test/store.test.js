@@ -159,7 +159,7 @@ async function settle(n = 5) { for (let i = 0; i < n; i++) await tick(); }
 
 let clock = 1000;
 const KEY = 'Ab3dEf6hIj9kLmN0pQ2sTu5w';
-const SQUAD = { players: [{ name: 'Noud', active: true }, { name: 'Abel', active: true }], settings: { periods: 4, minutes: 50 }, updatedAt: 5 };
+const SQUAD = { players: [{ name: 'Niels', active: true }, { name: 'Arno', active: true }], settings: { periods: 4, minutes: 50 }, updatedAt: 5 };
 function setup(env = {}) {
   Store._reset();
   clock = 1_700_000_000_000;
@@ -171,7 +171,7 @@ function setup(env = {}) {
 function mk(id, datum, extra = {}) {
   return Object.assign({
     id, titel: `JO10 vs Team${id} (🏠 Thuis)`, datum, tegenstander: `Team${id}`, thuisUit: 'thuis', score: null,
-    periodes: [{ posities: { Abel: 'K', Noud: 'V', Bram: 'V', Coen: 'M', James: 'S', Izzy: 'S' }, wissels: ['Giulio', 'Bastiaan'] }],
+    periodes: [{ posities: { Arno: 'K', Niels: 'V', Boris: 'V', Cor: 'M', Jelle: 'S', Ivo: 'S' }, wissels: ['Gilles', 'Benno'] }],
   }, extra);
 }
 
@@ -180,7 +180,7 @@ test('normalizeMatch: legacy subs → wissels, score null, periodes [], numeriek
   const raw = {
     id: '1700000000001', datum: '2025-09-14', titel: 'JO10 vs FC Stein (✈️ Uit)',
     periodes: [
-      { posities: { Abel: 'K', Noud: 'v', Bram: 'Verdediger', Coen: 'M', Bas: 'W' }, subs: ['Giulio'], extraPeriodField: 7 },
+      { posities: { Arno: 'K', Niels: 'v', Boris: 'Verdediger', Cor: 'M', Ben: 'W' }, subs: ['Gilles'], extraPeriodField: 7 },
     ],
     custom: { keep: true },
   };
@@ -189,13 +189,13 @@ test('normalizeMatch: legacy subs → wissels, score null, periodes [], numeriek
   assert.equal(m.score, null);
   assert.equal(m.tegenstander, 'FC Stein');
   assert.equal(m.thuisUit, 'uit');
-  assert.deepEqual(m.periodes[0].posities, { Abel: 'K', Noud: 'V', Bram: 'V', Coen: 'M' });
-  assert.deepEqual(m.periodes[0].wissels, ['Bas', 'Giulio']);
+  assert.deepEqual(m.periodes[0].posities, { Arno: 'K', Niels: 'V', Boris: 'V', Cor: 'M' });
+  assert.deepEqual(m.periodes[0].wissels, ['Ben', 'Gilles']);
   assert.equal(m.periodes[0].subs, undefined);
   assert.equal(m.periodes[0].extraPeriodField, 7);
   assert.deepEqual(m.custom, { keep: true });
   // raw niet gemuteerd
-  assert.deepEqual(raw.periodes[0].subs, ['Giulio']);
+  assert.deepEqual(raw.periodes[0].subs, ['Gilles']);
 
   const bare = Store.normalizeMatch({ id: 5, tegenstander: 'VV Geleen', score: { home: '3', away: '1' } });
   assert.deepEqual(bare.periodes, []);
@@ -211,13 +211,13 @@ test('normalizeMatch: legacy subs → wissels, score null, periodes [], numeriek
 test('normalizeMatch is idempotent en behandelt Firebase-objecten als arrays', () => {
   const raw = {
     id: 3, datum: '2025-10-01', titel: 'x', periodes: { 0: { posities: { A: 'K' } }, 1: { wissels: { 0: 'B' } } },
-    keepers: { 0: 'A', 2: 'C' }, goals: [{ team: 'away', minute: '12' }, { by: 'Noud' }], v: '2',
+    keepers: { 0: 'A', 2: 'C' }, goals: [{ team: 'away', minute: '12' }, { by: 'Niels' }], v: '2',
   };
   const a = Store.normalizeMatch(raw);
   assert.equal(a.periodes.length, 2);
   assert.deepEqual(a.periodes[1], { posities: {}, wissels: ['B'] });
   assert.deepEqual(a.keepers, ['A', null, 'C']);
-  assert.deepEqual(a.goals, [{ team: 'away', minute: 12, by: null }, { team: 'home', minute: null, by: 'Noud' }]);
+  assert.deepEqual(a.goals, [{ team: 'away', minute: 12, by: null }, { team: 'home', minute: null, by: 'Niels' }]);
   assert.equal(a.v, 2);
   assert.deepEqual(Store.normalizeMatch(a), a);
 });
@@ -279,8 +279,8 @@ test('draft get/save/clear en activePlayers', async () => {
   const ls = setup();
   await Store.init({});
   assert.equal(Store.getDraft(), null);
-  Store.saveDraft({ datum: '2025-10-01', tegenstander: 'X', aanwezig: ['Abel'] });
-  assert.deepEqual(Store.getDraft().aanwezig, ['Abel']);
+  Store.saveDraft({ datum: '2025-10-01', tegenstander: 'X', aanwezig: ['Arno'] });
+  assert.deepEqual(Store.getDraft().aanwezig, ['Arno']);
   assert.ok(ls.data[Config.LS_DRAFT]);
   Store.clearDraft();
   assert.equal(Store.getDraft(), null);
@@ -359,7 +359,7 @@ test('lokale cache met records die al op de server stonden maar daar weg zijn �
 });
 
 test('saveMatch: transactie merged met gelijktijdige schrijfactie van ander toestel', async () => {
-  const other = mk(1, '2025-09-01', { v1OnlyField: 'bewaren', periodes: [{ posities: { Abel: 'K' }, wissels: ['Noud'], x: 1 }] });
+  const other = mk(1, '2025-09-01', { v1OnlyField: 'bewaren', periodes: [{ posities: { Arno: 'K' }, wissels: ['Niels'], x: 1 }] });
   const fb = makeFakeFirebase({ initial: { jo10_matches: [other] } });
   setup({ firebase: fb });
   await Store.init({});
@@ -799,12 +799,12 @@ test('synchrone throw in transaction() → geen unhandled rejection, status erro
 });
 
 test('S10: namen met . # $ / [ ] → saveMatch weigert; oude ongeldige op wordt in quarantaine gezet en blokkeert de rest niet', async () => {
-  assert.equal(Store.validName('Noud'), null);
+  assert.equal(Store.validName('Niels'), null);
   for (const bad of ['M.J.', 'a#b', 'a$b', 'a/b', 'a[b', 'a]b', '', '   ']) assert.equal(typeof Store.validName(bad), 'string', bad);
   assert.deepEqual(Store.normalizeSquad({ players: [{ name: 'M.J.' }, { name: '[x]' }, { name: '...' }] }).players.map(p => p.name), ['MJ', 'x']);
 
   // oude openstaande op (bv. van vóór de validatie) met een ongeldige sleutel
-  const badRec = mk(5, '2025-09-05', { periodes: [{ posities: { 'M.J.': 'K', Noud: 'V' }, wissels: [] }] });
+  const badRec = mk(5, '2025-09-05', { periodes: [{ posities: { 'M.J.': 'K', Niels: 'V' }, wissels: [] }] });
   const ls = fakeLS({
     jo10_matches_v1: JSON.stringify([mk(1, '2025-09-01'), badRec]),
     jo10_sync_v2: JSON.stringify({ known: ['1'], ops: { 5: 'put' }, pending: { 5: badRec } }),
@@ -840,7 +840,7 @@ test('wedstrijd zonder periodes of met lege periode wordt geweigerd, zonder loka
   await assert.rejects(Store.saveMatch(mk(3, '2025-09-01', { periodes: [{ posities: {}, wissels: ['A'] }] })), /Periode 1 heeft geen opstelling/);
   assert.deepEqual(Store.getMatches(), []);
   assert.equal(ls.data[Config.LS_MATCHES], undefined);
-  const ok = await Store.saveMatch(mk(4, '2025-09-01', { periodes: [{ posities: { Abel: 'K' } }] }));
+  const ok = await Store.saveMatch(mk(4, '2025-09-01', { periodes: [{ posities: { Arno: 'K' } }] }));
   assert.deepEqual(ok.periodes[0].wissels, [], 'wissels altijd als array');
   assert.deepEqual(JSON.parse(ls.data[Config.LS_MATCHES])[0].periodes[0].wissels, []);
 });
@@ -863,7 +863,7 @@ test('S8: v1 verwijdert terwijl v2 offline dezelfde match bewerkt → lokale bew
 // ── tweede trainer: trainers, toeschrijving, wijzigingen van anderen ──────────
 test('normalizeSquad: trainers blijven bewaard, rollen genormaliseerd, ongeldige/dubbele namen weg', () => {
   const sq = Store.normalizeSquad({
-    players: [{ name: 'Noud' }],
+    players: [{ name: 'Niels' }],
     trainers: [{ name: ' Joris ', role: 'Hoofdtrainer' }, 'Mark', { name: 'mark' }, { name: 'Ki.m' }, { name: '' }, { name: 'Sam', role: 'baas', extra: 1 }],
   });
   assert.deepEqual(sq.trainers, [{ name: 'Joris', role: 'hoofdtrainer' }, { name: 'Mark', role: 'trainer' }, { name: 'Kim', role: 'trainer' }, { name: 'Sam', role: 'trainer', extra: 1 }]);
@@ -951,7 +951,7 @@ test('addTrainer vóór de selectie van de server binnen is: lokaal tonen, daarn
 test('lineupSig: uitslag en doelpunten tellen niet mee, opstelling wel', () => {
   const a = mk(1, '2026-11-21');
   assert.equal(Store.lineupSig(a), Store.lineupSig(Object.assign({}, a, { score: { home: 3, away: 0 }, goals: [{ team: 'home' }], updatedAt: 5 })));
-  const b = clone(a); b.periodes[0].posities = { Abel: 'V', Noud: 'K', Bram: 'V', Coen: 'M', James: 'S', Izzy: 'S' };
+  const b = clone(a); b.periodes[0].posities = { Arno: 'V', Niels: 'K', Boris: 'V', Cor: 'M', Jelle: 'S', Ivo: 'S' };
   assert.notEqual(Store.lineupSig(a), Store.lineupSig(b));
 });
 
@@ -959,16 +959,16 @@ test('diffByOthers: nieuw, opstelling, uitslag, verwijderd; eigen wijzigingen en
   const base = [mk(1, '2026-11-14', { updatedAt: 10, updatedBy: 'Joris' }), mk(2, '2026-11-21', { updatedAt: 10, updatedBy: 'Joris' }), mk(3, '2026-11-28', { updatedAt: 10 })];
   const next = clone(base);
   next[0].score = { home: 1, away: 1 }; next[0].updatedAt = 20; next[0].updatedBy = 'Mark';
-  next[1].periodes[0].wissels = ['Bastiaan', 'Giulio']; next[1].updatedAt = 30; next[1].updatedBy = 'joris';   // eigen naam → telt niet
+  next[1].periodes[0].wissels = ['Benno', 'Gilles']; next[1].updatedAt = 30; next[1].updatedBy = 'joris';   // eigen naam → telt niet
   next.splice(2, 1);
   next.push(mk(4, '2026-12-05', { createdBy: 'Mark', updatedBy: 'Mark', updatedAt: 40 }));
   const d = Store.diffByOthers(base, next, 'Joris');
   assert.deepEqual(d.map(x => [x.kind, x.id, x.by]), [['score', 1, 'Mark'], ['new', 4, 'Mark'], ['deleted', 3, null]]);
   // opstelling gewijzigd door Mark
-  const n2 = clone(base); n2[1].periodes[0].posities.Noud = 'M'; n2[1].periodes[0].posities.Coen = 'V'; n2[1].updatedAt = 50; n2[1].updatedBy = 'Mark';
+  const n2 = clone(base); n2[1].periodes[0].posities.Niels = 'M'; n2[1].periodes[0].posities.Cor = 'V'; n2[1].updatedAt = 50; n2[1].updatedBy = 'Mark';
   assert.deepEqual(Store.diffByOthers(base, n2, 'Joris').map(x => [x.kind, x.by, x.match.tegenstander]), [['lineup', 'Mark', 'Team2']]);
   // v1 wijzigt zonder updatedAt bij te werken → oude updatedBy niet gebruiken
-  const n3 = clone(base); n3[1].periodes[0].wissels = ['Bastiaan']; n3[1].periodes[0].posities.Giulio = 'S'; delete n3[1].periodes[0].posities.Izzy; n3[1].periodes[0].wissels.push('Izzy');
+  const n3 = clone(base); n3[1].periodes[0].wissels = ['Benno']; n3[1].periodes[0].posities.Gilles = 'S'; delete n3[1].periodes[0].posities.Ivo; n3[1].periodes[0].wissels.push('Ivo');
   assert.deepEqual(Store.diffByOthers(base, n3, 'Mark').map(x => [x.kind, x.by]), [['lineup', null]]);
   // niets gewijzigd
   assert.deepEqual(Store.diffByOthers(base, clone(base), 'Joris'), []);
@@ -1022,11 +1022,11 @@ test('met sleutel: alleen t/{sleutel}/… lezen en schrijven, nooit de oude pade
   assert.equal(Store.getStatus(), 'synced');
   assert.deepEqual(Store.getMatches().map(m => m.id), [2]);
   await Store.saveMatch(mk(3, '2025-09-03'));
-  const sq = Store.getSquad(); sq.players.push({ name: 'Bram' }); await Store.saveSquad(sq);
+  const sq = Store.getSquad(); sq.players.push({ name: 'Boris' }); await Store.saveSquad(sq);
   await Store.deleteMatch(2);
   await settle();
   assert.deepEqual(fb.server[`t/${KEY}/matches`].map(m => m.id), [3]);
-  assert.ok(fb.server[`t/${KEY}/squad`].players.some(p => p.name === 'Bram'));
+  assert.ok(fb.server[`t/${KEY}/squad`].players.some(p => p.name === 'Boris'));
   assert.deepEqual(oldWrites(fb), []);
   assert.deepEqual(fb.server.jo10_matches.map(m => m.id), [1], 'oude plek onaangeroerd');
   assert.equal(fb.server['jo10_meta/moved'], undefined);
@@ -1056,7 +1056,7 @@ test('migratie: actuele server + openstaande lokale ops → t/{sleutel}, control
   const base = `t/${res.key}`;
   assert.deepEqual(fb.server[`${base}/matches`].map(m => m.id).sort(), [1, 2, 3, 9]);
   assert.equal(fb.server[`${base}/matches`].find(m => m.id === 9).notitie, 'nog niet gesynct');
-  assert.deepEqual(fb.server[`${base}/squad`].players.map(p => p.name), ['Noud', 'Abel']);
+  assert.deepEqual(fb.server[`${base}/squad`].players.map(p => p.name), ['Niels', 'Arno']);
   assert.ok(fb.log.reads.includes('jo10_matches'), 'vers van de server gelezen');
   assert.ok(fb.log.reads.includes(`${base}/matches`), 'teruggelezen ter controle');
   assert.equal(fb.server['jo10_meta/moved'], true);
@@ -1238,8 +1238,8 @@ test('sleutelwissel: lokale selectiewijziging alleen doorzetten als die nieuwer 
     setup({ firebase: fb, localStorage: ls });
     await Store.init({});
     await settle();
-    assert.equal(fb.server[`t/${KEY}/squad`].players[0].name, expectPushed ? 'Lokaal' : 'Noud', `updatedAt ${localAt}`);
-    assert.equal(Store.getSquad().players[0].name, expectPushed ? 'Lokaal' : 'Noud');
+    assert.equal(fb.server[`t/${KEY}/squad`].players[0].name, expectPushed ? 'Lokaal' : 'Niels', `updatedAt ${localAt}`);
+    assert.equal(Store.getSquad().players[0].name, expectPushed ? 'Lokaal' : 'Niels');
   }
 });
 
@@ -1290,7 +1290,7 @@ test('checkTeamData: alles wat de app maakt is geldig; rommel wordt benoemd', as
   setup({});
   await Store.init({});
   const full = await Store.saveMatch(mk(1, '2025-09-01', {
-    aanwezig: ['Abel', 'Noud'], keepers: ['Abel', null, 'Noud'], goals: [{ team: 'home', minute: 3, by: 'James' }, { team: 'away', minute: null, by: null }],
+    aanwezig: ['Arno', 'Niels'], keepers: ['Arno', null, 'Niels'], goals: [{ team: 'home', minute: 3, by: 'Jelle' }, { team: 'away', minute: null, by: null }],
     notitie: 'x'.repeat(2000), formatie: '2-2-1', format: { formation: { K: 1, V: 2, M: 2, S: 1 } }, score: { home: 2, away: 1 },
   }));
   const six = await Store.saveMatch(Object.assign(mk(2, ''), { periodes: [{ posities: { A: 'K', B: 'V', C: 'V', D: 'M', E: 'S', F: 'S' }, wissels: [] }] }));

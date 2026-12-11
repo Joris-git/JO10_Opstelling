@@ -9,14 +9,14 @@
     // Standaard selectie (wordt gebruikt tot er een eigen selectie in de Store staat)
     DEFAULT_SQUAD: {
       players: [
-        { name: 'Noud',     active: true, avoid: [], aliases: [] },
-        { name: 'Bastiaan', active: true, avoid: ['S'], aliases: ['bas'] },
-        { name: 'James',    active: true, avoid: [], aliases: ['jms'] },
-        { name: 'Giulio',   active: true, avoid: [], aliases: [] },
-        { name: 'Bram',     active: true, avoid: [], aliases: [] },
-        { name: 'Coen',     active: true, avoid: [], aliases: [] },
-        { name: 'Izzy',     active: true, avoid: [], aliases: [] },
-        { name: 'Abel',     active: true, avoid: [], aliases: [] },
+        { name: 'Niels',     active: true, avoid: [], aliases: [] },
+        { name: 'Benno', active: true, avoid: ['S'], aliases: ['ben'] },
+        { name: 'Jelle',    active: true, avoid: [], aliases: ['jel'] },
+        { name: 'Gilles',   active: true, avoid: [], aliases: [] },
+        { name: 'Boris',     active: true, avoid: [], aliases: [] },
+        { name: 'Cor',     active: true, avoid: [], aliases: [] },
+        { name: 'Ivo',     active: true, avoid: [], aliases: [] },
+        { name: 'Arno',     active: true, avoid: [], aliases: [] },
       ],
       settings: { periods: 4, minutes: 50 },
     },

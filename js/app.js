@@ -278,7 +278,7 @@
   const settings = () => St.getSquad().settings;
   const settingsFor = m => Object.assign({}, settings(), { periods: (m && m.periodes && m.periodes.length) || settings().periods });
   // Historie met bijnamen/oude namen omgezet naar de huidige spelersnaam (Team → bijnamen), zodat
-  // hernoemen of "bas" ↔ "Bastiaan" de seizoensbalans niet breekt.
+  // hernoemen of "ben" ↔ "Benno" de seizoensbalans niet breekt.
   function aliasMap() {
     const map = new Map();
     St.getSquad().players.forEach(p => { map.set(nameKey(p.name), p.name); });
@@ -2765,7 +2765,7 @@
         <div class="field"><span class="field__label" id="lbl-avoid">Liever niet op…</span>
           <div class="avoid-row" role="group" aria-labelledby="lbl-avoid">${FIELD.map(c => `<button type="button" class="avoid-btn${p.avoid.includes(c) ? ' is-on' : ''}" data-act="ep-avoid" data-code="${c}" aria-pressed="${p.avoid.includes(c)}">${esc(POS(c).icon)} ${esc(POS(c).label)}</button>`).join('')}</div>
           <p class="hint">Rood doorgestreept = liever niet. Met “Keeper” aan wordt de speler niet als keeper voorgesteld.</p></div>
-        <label class="field"><span class="field__label">Bijnamen / oude namen</span><input class="input" name="aliases" value="${esc(p.aliases.join(', '))}" placeholder="bijv. Bas, Bassie"></label>
+        <label class="field"><span class="field__label">Bijnamen / oude namen</span><input class="input" name="aliases" value="${esc(p.aliases.join(', '))}" placeholder="bijv. Ben, Benny"></label>
         <p class="hint">Gescheiden door komma’s. Zo herkennen de Excel-import en het seizoensoverzicht die namen als ${esc(p.name)}.</p>
         <button type="submit" hidden></button>
       </form>`,
