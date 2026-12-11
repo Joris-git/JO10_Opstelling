@@ -552,10 +552,12 @@
     if (c.ended && c.phase !== 'finished') parts.push(renderBanner(c));
     if (c.phase === 'finished') {
       parts.push(renderSummary(c));
+      parts.push(renderCaptain(c));
       parts.push(renderScore(c));
       parts.push(renderGoals());
     } else {
       parts.push(renderClock(c));
+      parts.push(renderCaptain(c));
       const di = currentDiffInfo(c);
       const changeFirst = di && (di.now || c.warn);
       if (changeFirst) parts.push(renderChange(c, di));
@@ -595,13 +597,37 @@
   function renderTop() {
     const m = ctx.match;
     const where = m.thuisUit === 'uit' ? 'Uit' : m.thuisUit === 'thuis' ? 'Thuis' : '';
-    const meta = [where, fmtDate(m.datum)].filter(Boolean).join(' · ');
+    const cap = captainName();
+    const meta = [where, fmtDate(m.datum), cap ? `Aanvoerder ${cap}` : ''].filter(Boolean).join(' · ');
     return '<header class="live-top">' +
       '<button type="button" class="live-back" data-act="exit" aria-label="Terug (klok loopt door)">‹ Terug</button>' +
       '<div class="live-top-title"><span class="live-live-dot" aria-hidden="true"></span>' +
       `<strong>${esc(teamName())} – ${esc(opponent())}</strong>` +
       (meta ? `<small>${esc(meta)}</small>` : '') +
       '</div></header>';
+  }
+
+  // ── Aanvoerder: taak op het juiste moment (power moment vóór de aftrap, aanmoedigen/vieren in de rust, handjes na afloop)
+  function captainName() {
+    const m = ctx && ctx.match;
+    return m && typeof m.aanvoerder === 'string' ? m.aanvoerder.trim() : '';
+  }
+  function captainTasks(when) {
+    const list = Array.isArray(cfg().CAPTAIN_TASKS) ? cfg().CAPTAIN_TASKS : [];
+    return list.filter(t => t && t.when === when);
+  }
+  function renderCaptain(c) {
+    const name = captainName();
+    if (!name) return '';
+    const when = c.phase === 'finished' ? 'na' : c.phase === 'ready' && c.period === 0 ? 'voor' : c.isHalfTime && c.phase === 'ready' ? 'tijdens' : null;
+    const tasks = when ? captainTasks(when) : [];
+    if (!tasks.length) return '';
+    const lead = when === 'voor' ? 'Eerst het power moment!' : when === 'na' ? 'Goed voorbeeld geven' : 'Tweede helft: blijf het team aanmoedigen';
+    return '<section class="live-card live-captain" aria-label="Aanvoerder">' +
+      `<div class="live-captain-head"><span class="live-cband" aria-hidden="true">C</span><span>Aanvoerder <b>${esc(name)}</b><small>${esc(lead)}</small></span></div>` +
+      '<ul class="live-captain-tasks">' + tasks.map(t =>
+        `<li><span class="live-captain-icon" aria-hidden="true">${esc(t.icon || '')}</span><span><b>${esc(t.titel || '')}</b> ${esc(t.tekst || '')}</span></li>`).join('') +
+      '</ul></section>';
   }
 
   function renderBanner(c) {

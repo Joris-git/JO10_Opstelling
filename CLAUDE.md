@@ -96,6 +96,7 @@ Match = {
   createdBy: string,          // trainer die de wedstrijd aanmaakte (alleen bij aanmaken gezet; oude records: ontbreekt)
   createdAt: number,          // tijdstip van aanmaken
   updatedBy: string,          // trainer die laatst opsloeg (Store.saveMatch zet dit; zonder naam → veld weg)
+  aanvoerder: string,         // aanvoerder van deze wedstrijd (optioneel; telt mee in het rouleerschema)
 }
 ```
 `createdBy`/`updatedBy` zet `Store.saveMatch` zelf uit `Store.getMe()`. v1.html werkt `updatedAt`/`updatedBy` niet bij: een
@@ -121,7 +122,7 @@ en verstuurd als die binnen is (meta `pendingTrainers`), zodat een nieuw toestel
 
 Draft (alleen lokaal, `jo10_draft_v2`): de wedstrijd die je nu aan het voorbereiden bent, zodat niets verloren
 gaat bij herladen: `{ datum, tegenstander, thuisUit, aanwezig, keepers, periodes, locks, seed, savedId, formatie,
-baseUpdatedAt, baseSig }`. `baseUpdatedAt`/`baseSig` (= `Store.lineupSig`) = versie van de opgeslagen wedstrijd waarop het
+aanvoerder, baseUpdatedAt, baseSig }` (`aanvoerder` '' = volgens rooster). `baseUpdatedAt`/`baseSig` (= `Store.lineupSig`) = versie van de opgeslagen wedstrijd waarop het
 concept gebaseerd is (conflictcontrole, zie "Twee trainers").
 Laatst gekozen formatie (standaard voor een nieuwe wedstrijd): localStorage `jo10_formatie_v2`.
 
@@ -148,6 +149,7 @@ evaluate(periodes, { players, keepers, history, squad, formation }) → {
 
 suggestKeepers({ players, history, squad, periods }) → [naam]   // keeper per periode: wie het minst gekeept heeft, per helft
 stats(history, names) → { [naam]: { matches, periods, K, V, M, S, W, fieldPct } }
+captainPlan({ players, history, upcoming: [{ datum, fixed, candidates }] }) → { plan: [naam|null], counts: { [naam]: { n, last } } }
 formationFor(n, base) → zie Config
 ```
 
@@ -236,6 +238,22 @@ Bovenaan 📊 Seizoen: kaart "🧩 Posities afgelopen wedstrijden" (`posHistoryH
 wedstrijd (nieuwste links; tik op de kop → wedstrijddetail), per wedstrijd vier gekleurde blokjes (positie per periode,
 W = wissel, "afw." = niet aanwezig) en een totaalkolom. Keuze 3 / 5 / 10 / Alle wedstrijden, onthouden in localStorage
 `jo10_posn_v1` (standaard 5). Alleen weergave: geen nieuwe velden in het datamodel.
+
+### Aanvoerder (rouleerschema + taken)
+De aanvoerder is verantwoordelijk voor de teamspirit. Taken in `Config.CAPTAIN_TASKS` (`{ icon, titel, tekst, when:
+'voor'|'tijdens'|'na' }`): ⚡ power moment vóór de aftrap, 📣 positief aanmoedigen, 🎉 doelpunten/mooie acties vieren,
+🤝 handjes geven aan de tegenstander na afloop.
+- Rooster (`Scheduler.captainPlan`, puur): wie het minst vaak aanvoerder was is aan de beurt; gelijkstand → wie het langst
+  geleden was, dan alfabet (actieve spelers). Al vastgelegde aanvoerders van komende wedstrijden tellen vooraf mee; voor een
+  opgeslagen wedstrijd zijn alleen de aanwezigen kandidaat. Afwezig → volgende in de rij, de overgeslagen speler blijft eerst.
+- App: `captainRota` (komende kalenderwedstrijden), `captainSuggestion(draft)` (zelfde berekening, dus Start, Seizoen en
+  editor noemen dezelfde naam), `draftCaptain` (gekozen + aanwezig, anders rooster; **nooit automatisch** bij een datum in het
+  verleden). `buildMatch` legt de aanvoerder vast bij opslaan (leeg → veld weg).
+- Waar: Wedstrijd-scherm stap 3 (keuzelijst "Volgens rooster: X" + taken), Start (knop "Aanvoerder X" in Volgende wedstrijd,
+  naam bij "Daarna"), Seizoen (kaart "Aanvoerder": rooster, wie al geweest is), wedstrijddetail, Live (kaart met power moment
+  vóór de aftrap, aanmoedigen in de rust, handjes geven na afloop; naam in de kop), WhatsApp-tekst en PNG-kop.
+- Firebase: `aanvoerder` is een tekstveld ≤ 200 en valt onder `$other` in de bestaande regels (geen nieuwe regels nodig);
+  `checkTeamData` controleert het. `Store.lineupSig` neemt de aanvoerder alleen mee als die gezet is (oude handtekeningen gelijk).
 
 ### Rondleiding (`JO10.Tour`)
 Schermvullende, veegbare kaartjes (scroll-snap, Volgende/Terug, stipjes, "Overslaan", laatste kaart "Aan de slag" +

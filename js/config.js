@@ -153,6 +153,15 @@
     TRAINER_ROLES: { hoofdtrainer: 'Hoofdtrainer', trainer: 'Trainer' },
     MAX_TRAINERS: 20,
 
+    // Aanvoerder: rouleert per wedstrijd (Scheduler.captainPlan) en is verantwoordelijk voor de teamspirit.
+    // when: 'voor' (vóór de aftrap), 'tijdens', 'na' (einde wedstrijd) — Live toont de taak op het juiste moment.
+    CAPTAIN_TASKS: [
+      { icon: '⚡', titel: 'Power moment', when: 'voor', tekst: 'Start de wedstrijd met een power yell in de kring: zo komt de energie erin.' },
+      { icon: '📣', titel: 'Positief aanmoedigen', when: 'tijdens', tekst: 'Moedig je teamgenoten aan, ook als er iets misgaat.' },
+      { icon: '🎉', titel: 'Vieren', when: 'tijdens', tekst: 'Vier doelpunten en mooie acties samen met het team.' },
+      { icon: '🤝', titel: 'Handjes geven', when: 'na', tekst: 'Geef aan het eind het goede voorbeeld: handjes geven aan de tegenstander.' },
+    ],
+
     // Speelkalender: officiële iCal van de clubsite. Een GitHub Action zet die dagelijks in CALENDAR_FILE
     // (zelfde site als de app → geen CORS). CALENDAR_URL is de bron (en reserve voor direct ophalen).
     CALENDAR_FILE: 'data/kalender.ics',            // wedstrijden + trainingen van team O10-3 (clubsite)

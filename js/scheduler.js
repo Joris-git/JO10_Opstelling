@@ -629,8 +629,47 @@
     return { warnings, perPlayer, score };
   }
 
+  // ── Aanvoerder: rouleerschema ─────────────────────────────────────────
+  // Wie het minst vaak aanvoerder was, is aan de beurt; bij gelijkstand wie het langst geleden was (nooit = eerst),
+  // daarna de volgorde van `players`. Puur en deterministisch.
+  //   players:  [naam] in vaste volgorde (de app geeft de actieve spelers op alfabet)
+  //   history:  [Match] eerdere wedstrijden; telt alleen `aanvoerder` (en `datum` voor "laatst")
+  //   upcoming: [{ datum, fixed: naam|null, candidates: [naam]|null }] komende wedstrijden in volgorde;
+  //             fixed = al gekozen aanvoerder, candidates = wie er kan zijn (bv. de aanwezigen), null = iedereen
+  // → { plan: [naam|null] per upcoming, counts: { [naam]: { n, last } } (alleen uit history) }
+  function captainPlan(opts) {
+    const o = opts || {};
+    const players = uniq((Array.isArray(o.players) ? o.players : []).filter(n => typeof n === 'string' && n));
+    const order = new Map(players.map((n, i) => [n, i]));
+    const st = new Map(players.map(n => [n, { n: 0, last: '' }]));
+    const bump = (name, datum) => {
+      const r = st.get(name); if (!r) return;
+      r.n++; const d = typeof datum === 'string' ? datum : '';
+      if (d > r.last) r.last = d;
+    };
+    (Array.isArray(o.history) ? o.history : []).forEach(m => { if (m && typeof m.aanvoerder === 'string') bump(m.aanvoerder, m.datum); });
+    const counts = {};
+    st.forEach((r, n) => { counts[n] = { n: r.n, last: r.last }; });
+    const upcoming = Array.isArray(o.upcoming) ? o.upcoming : [];
+    // Al gekozen aanvoerders van komende wedstrijden tellen vooraf mee (dan krijgen die niet nóg een beurt eerder).
+    upcoming.forEach(u => { if (u && u.fixed) bump(u.fixed, u.datum || '9999-12-31'); });
+    const plan = upcoming.map(u => {
+      if (!u) return null;
+      if (u.fixed) return u.fixed;
+      const pool = Array.isArray(u.candidates) ? u.candidates.filter(n => st.has(n)) : players;
+      if (!pool.length) return null;
+      const best = pool.slice().sort((a, b) => {
+        const x = st.get(a), y = st.get(b);
+        return x.n - y.n || (x.last < y.last ? -1 : x.last > y.last ? 1 : 0) || order.get(a) - order.get(b);
+      })[0];
+      bump(best, u.datum || '9999-12-31');
+      return best;
+    });
+    return { plan, counts };
+  }
+
   JO10.Scheduler = {
-    generate, evaluate, suggestKeepers, stats, formationFor,
+    generate, evaluate, suggestKeepers, stats, formationFor, captainPlan,
     DEFAULT_FORMATION: Object.assign({}, DEFAULT_FORMATION),
     // intern, voor tests
     _mulberry32: mulberry32, _weights: W, _shareOf: shareOf, _maxSameOf: maxSameOf, _normFormation: normFormation,

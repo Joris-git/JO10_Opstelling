@@ -407,6 +407,7 @@
     const day = shortDay(m.datum);
     if (day) head += ` ${day}`;
     const lines = [head];
+    if (typeof m.aanvoerder === 'string' && m.aanvoerder.trim()) lines.push(`©️ Aanvoerder: ${m.aanvoerder.trim()}`);
     const form = formationOf(m);
     if (!isDefaultFormation(form)) lines.push(`Formatie ${formationLabel(form)} (keeper, ${form.V} verd., ${form.M} midden, ${form.S} ${form.S === 1 ? 'spits' : 'spitsen'})`);
     const times = periodTimeLabels(m.periodes.length || 1, minutesOf(settings));
@@ -462,7 +463,8 @@
       x: 0, y: 0, w: width, h: L.HEADER_H,
       title: teg ? `${team} vs ${teg}` : (m.titel || team),
       subtitle: [m.thuisUit === 'uit' ? '✈️ Uit' : '🏠 Thuis', longDay(m.datum),
-        isDefaultFormation(formation) ? '' : `Formatie ${formationLabel(formation)}`].filter(Boolean).join('  ·  '),
+        isDefaultFormation(formation) ? '' : `Formatie ${formationLabel(formation)}`,
+        typeof m.aanvoerder === 'string' && m.aanvoerder.trim() ? `Aanvoerder ${m.aanvoerder.trim()}` : ''].filter(Boolean).join('  ·  '),
       score: m.score ? `${m.score.home} – ${m.score.away}` : null,
     };
 
