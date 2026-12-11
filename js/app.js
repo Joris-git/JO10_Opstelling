@@ -893,10 +893,11 @@
     const locked = isLocked(o.locks, p, name);
     const sel = !!(o.sel && o.sel.p === p && o.sel.name === name);
     const target = !!(o.sel && o.sel.p === p && !sel);
-    const cls = `pc pc--${code}${sel ? ' is-sel' : ''}${target ? ' is-target' : ''}${locked ? ' is-locked' : ''}`;
-    const inner = `<span class="pc__name">${esc(name)}</span>${locked ? '<span class="pc__lock" aria-hidden="true">🔒</span>' : ''}`;
-    if (!o.editable) return `<span class="${cls}" title="${esc(POS(code).label)}">${inner}</span>`;
-    const label = `${name}, ${POS(code).label}, periode ${p + 1}${locked ? ', vastgezet' : ''}`;
+    const cap = !!o.captain && o.captain === name;
+    const cls = `pc pc--${code}${sel ? ' is-sel' : ''}${target ? ' is-target' : ''}${locked ? ' is-locked' : ''}${cap ? ' is-captain' : ''}`;
+    const inner = `${cap ? '<span class="pc__band" aria-hidden="true">C</span>' : ''}<span class="pc__name">${esc(name)}</span>${locked ? '<span class="pc__lock" aria-hidden="true">🔒</span>' : ''}`;
+    if (!o.editable) return `<span class="${cls}" title="${esc(POS(code).label)}${cap ? ' · aanvoerder' : ''}">${inner}${cap ? '<span class="sr-only">, aanvoerder</span>' : ''}</span>`;
+    const label = `${name}${cap ? ' (aanvoerder)' : ''}, ${POS(code).label}, periode ${p + 1}${locked ? ', vastgezet' : ''}`;
     return `<button type="button" class="${cls}" data-act="chip" data-p="${p}" data-name="${esc(name)}" aria-pressed="${sel}" aria-label="${esc(label)}">${inner}</button>`;
   }
   function veldHTML(periodes, o) {
@@ -933,7 +934,8 @@
           : `<span class="${cls}" title="${esc(POS(code).label)}">${inner}</span>`;
         return `<td class="sched__cell${o.sel && o.sel.p === p ? ' is-col' : ''}">${el}</td>`;
       }).join('');
-      return `<tr><th scope="row" class="sched__name">${esc(n)}</th>${cells}<td class="sched__num">${field}</td><td class="sched__num sched__num--sub">${sub}</td></tr>`;
+      const cap = !!o.captain && o.captain === n;
+      return `<tr${cap ? ' class="is-captain"' : ''}><th scope="row" class="sched__name">${cap ? `${CBAND} ` : ''}${esc(n)}${cap ? '<span class="sr-only"> (aanvoerder)</span>' : ''}</th>${cells}<td class="sched__num">${field}</td><td class="sched__num sched__num--sub">${sub}</td></tr>`;
     }).join('');
     return `<div class="table-wrap"><table class="sched">
       <thead><tr><th scope="col" class="sched__name">Speler</th>${head}<th scope="col" title="Periodes in het veld"><span aria-hidden="true">⚽</span><span class="sr-only">Veld</span></th><th scope="col" title="Periodes wissel"><span aria-hidden="true">🪑</span><span class="sr-only">Wissel</span></th></tr></thead>
@@ -1914,7 +1916,7 @@
     const ev = evaluateDraft(d);
     const warnings = uniq(ev.warnings.concat(S.genWarnings || []));
     const times = periodTimes(d.periods, settings().minutes);
-    const o = { editable: true, locks: d.locks, sel: S.sel, order: d.aanwezig, times, key: 'editor', board: 'draft' };
+    const o = { editable: true, locks: d.locks, sel: S.sel, order: d.aanwezig, times, key: 'editor', board: 'draft', captain: draftCaptain(d).name };
     el.innerHTML = `<div class="card__head"><h2 class="card__title"><span class="step-num" aria-hidden="true">4</span> Wisselschema</h2>${viewToggleHTML(S.view, 'view')}</div>
       ${stale ? `<div class="note note--warn stale">Aanwezigheid, keepers of formatie zijn gewijzigd. <button type="button" class="btn btn--primary btn--sm" data-act="generate">⚡ Werk bij</button></div>` : ''}
       ${fairHTML(ev.score)}
@@ -2572,7 +2574,7 @@
     const st = settingsFor(m);
     const times = periodTimes(m.periodes.length, st.minutes);
     const order = Array.isArray(m.aanwezig) && m.aanwezig.length ? m.aanwezig : St.getSquad().players.map(p => p.name);
-    const o = { editable: false, locks: [], sel: null, order, times, key: 'detail-' + m.id, board: m.id };
+    const o = { editable: false, locks: [], sel: null, order, times, key: 'detail-' + m.id, board: m.id, captain: m.aanvoerder || '' };
     const goals = (Array.isArray(m.goals) ? m.goals : []).filter(Boolean);
     const view = S.view;
     el.innerHTML = `<div class="container">
@@ -3181,7 +3183,7 @@
     'fx-all': () => { S.fxAll = !S.fxAll; renderSeizoen(); },
     'cap-all': () => { S.capAll = !S.capAll; renderSeizoen(); },
     'captain-tasks': ds => openCaptainTasks(ds.name || (S.screen === 'wedstrijd' ? draftCaptain(S.draft).name : '')),
-    'captain-auto': () => { S.draft.aanvoerder = ''; changed(); refreshDraftUI(['keepers', 'actions']); },
+    'captain-auto': () => { S.draft.aanvoerder = ''; changed(); refreshDraftUI(['keepers', 'schema', 'actions']); },
     'tr-all': () => { S.trAll = !S.trAll; renderSeizoen(); },
     'cal-refresh': () => calRefresh(true),
     'cal-import': () => { const i = doc.getElementById('cal-file'); if (i) i.click(); },
@@ -3208,7 +3210,7 @@
       else if (d.keepersAuto) autoKeepers(d);
       changed(); refreshDraftUI(['keepers', 'generate', 'schema', 'actions']);
     },
-    captain: (el) => { S.draft.aanvoerder = el.value; changed(); refreshDraftUI(['keepers', 'actions']); },
+    captain: (el) => { S.draft.aanvoerder = el.value; changed(); refreshDraftUI(['keepers', 'schema', 'actions']); },
     minutes: el => setMinutes(el.value),
     'import-file': el => onImportFile(el),
     'cal-file': el => onCalendarFile(el),

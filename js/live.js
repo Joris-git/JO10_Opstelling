@@ -744,7 +744,10 @@
   function renderPitch(c) {
     const period = normalizePeriod(periodAt(c.period));
     const rows = pitchRows(period);
-    const chip = (name, code) => `<span class="live-chip" style="--pos:${posInfo(code).color}" title="${esc(name)} (${esc(posLabel(code))})"><b aria-hidden="true">${code}</b><span class="live-chip-name">${esc(name)}</span></span>`;
+    const cap = captainName();
+    const band = name => (cap && name === cap ? '<span class="live-band" aria-hidden="true">C</span>' : '');
+    const capSr = name => (cap && name === cap ? '<span class="live-sr-only">, aanvoerder</span>' : '');
+    const chip = (name, code) => `<span class="live-chip${cap && name === cap ? ' live-chip-captain' : ''}" style="--pos:${posInfo(code).color}" title="${esc(name)} (${esc(posLabel(code))}${cap && name === cap ? ', aanvoerder' : ''})"><b aria-hidden="true">${code}</b>${band(name)}<span class="live-chip-name">${esc(name)}</span>${capSr(name)}</span>`;
     const rowHtml = code => rows[code].length
       ? `<div class="live-row live-row-${code}" aria-label="${esc(posLabel(code))}" style="--n:${rows[code].length}">${rows[code].map(n => chip(n, code)).join('')}</div>` : '';
     return '<section class="live-card live-pitch-card" aria-label="Opstelling">' +
@@ -755,7 +758,7 @@
       rowHtml('S') + rowHtml('M') + rowHtml('V') + rowHtml('K') +
       '</div>' +
       '<div class="live-bench"><span class="live-bench-label">🪑 Wissel</span>' +
-      (period.wissels.length ? period.wissels.map(n => `<span class="live-chip live-chip-bench">${esc(n)}</span>`).join('') : '<span class="live-muted">niemand</span>') +
+      (period.wissels.length ? period.wissels.map(n => `<span class="live-chip live-chip-bench">${band(n)}${esc(n)}${capSr(n)}</span>`).join('') : '<span class="live-muted">niemand</span>') +
       '</div></section>';
   }
 

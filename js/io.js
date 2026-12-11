@@ -479,12 +479,13 @@
         const x = L.PAD + ci * (L.CELL_W + L.GAP);
         const pitch = { x: x + L.CELL_PAD, y: y + L.CELL_HDR_H, w: L.CELL_W - 2 * L.CELL_PAD, h: L.PITCH_H };
         const chips = [];
+        const cap = typeof m.aanvoerder === 'string' ? m.aanvoerder.trim() : '';
         ORDER.forEach(code => {
           const names = namesFor(p, code);
           const xs = spreadX(names.length);
           names.forEach((name, k) => {
             chips.push({
-              name, code, color: L.COLORS[code],
+              name, code, color: L.COLORS[code], captain: !!cap && name === cap,
               cx: pitch.x + xs[k] * pitch.w,
               cy: pitch.y + L.ROW_Y[code] * pitch.h,
               h: L.CHIP_H,
@@ -495,7 +496,7 @@
         const wissels = p.wissels.map((name, k) => {
           const colW = pitch.w / 2;
           return {
-            name, code: 'W', color: L.COLORS.W,
+            name, code: 'W', color: L.COLORS.W, captain: !!cap && name === cap,
             cx: pitch.x + colW * (k % 2) + colW / 2,
             cy: pitch.y + pitch.h + L.CELL_PAD + L.WISSEL_LABEL_H + Math.floor(k / 2) * L.WISSEL_ROW_H + L.WISSEL_ROW_H / 2,
             h: L.CHIP_H - 4,
@@ -559,8 +560,10 @@
 
   function drawChip(ctx, c) {
     ctx.font = `bold 13px ${FONT}`;
-    const text = fitText(ctx, c.name, c.maxW - 16);
-    const w = Math.min(c.maxW, Math.max(52, ctx.measureText(text).width + 18));
+    const band = c.captain ? c.h - 8 : 0;          // gele aanvoerdersband (vierkantje met C) links in de chip
+    const extra = band ? band + 4 : 0;
+    const text = fitText(ctx, c.name, c.maxW - 16 - extra);
+    const w = Math.min(c.maxW, Math.max(52, ctx.measureText(text).width + 18 + extra));
     const x = c.cx - w / 2, y = c.cy - c.h / 2;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.28)';
@@ -574,10 +577,21 @@
     ctx.lineWidth = 1.5;
     roundRect(ctx, x, y, w, c.h, c.h / 2);
     ctx.stroke();
+    ctx.textBaseline = 'middle';
+    if (band) {
+      const bx = x + 5, by = c.cy - band / 2;
+      ctx.fillStyle = '#facc15';
+      roundRect(ctx, bx, by, band, band, 3);
+      ctx.fill();
+      ctx.fillStyle = '#422006';
+      ctx.font = `bold ${Math.round(band * 0.72)}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('C', bx + band / 2, c.cy + 0.5);
+      ctx.font = `bold 13px ${FONT}`;
+    }
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, c.cx, c.cy + 0.5);
+    ctx.fillText(text, c.cx + extra / 2, c.cy + 0.5);
   }
 
   function drawLayout(ctx, L) {
