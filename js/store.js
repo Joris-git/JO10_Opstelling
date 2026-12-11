@@ -189,6 +189,7 @@
           case 'thuisUit': case 'formatie': if (!isStr(v, 10)) bad(`ongeldig veld ${f}`); break;
           case 'notitie': if (!isStr(v, 2000)) bad('notitie langer dan 2000 tekens'); break;
           case 'createdBy': case 'updatedBy': if (!isStr(v, 40)) bad(`ongeldig veld ${f}`); break;
+          case 'aanvoerder': if (!isStr(v, 100)) bad('ongeldige aanvoerder'); break;
           case 'v': case 'createdAt': case 'updatedAt': if (typeof v !== 'number') bad(`ongeldig veld ${f}`); break;
           case 'score': {
             const ok = x => typeof x === 'number' || isStr(x, 5);
@@ -308,7 +309,7 @@
     if (id !== undefined) m.id = id;
     ['v', 'updatedAt', 'createdAt'].forEach(k => { if (m[k] !== undefined) { const n = toNum(m[k]); if (n !== undefined) m[k] = n; } });
   // Wie heeft de wedstrijd gemaakt / laatst gewijzigd (trainernaam, optioneel). Leeg/null → veld weg.
-  ['createdBy', 'updatedBy'].forEach(k => {
+  ['createdBy', 'updatedBy', 'aanvoerder'].forEach(k => {
     if (!(k in m)) return;
     const v = typeof m[k] === 'string' || typeof m[k] === 'number' ? sanitizeName(m[k]).slice(0, 40) : '';
     if (v) m[k] = v; else delete m[k];
@@ -411,8 +412,10 @@
       const pos = {}; Object.keys(p.posities).sort().forEach(n => { pos[n] = p.posities[n]; });
       return [pos, p.wissels.slice().sort()];
     });
-    return JSON.stringify([m.datum, (m.tegenstander || '').trim(), m.thuisUit, (m.aanwezig || []).slice().sort(),
-      m.keepers || [], m.formatie || null, per]);
+    const sig = [m.datum, (m.tegenstander || '').trim(), m.thuisUit, (m.aanwezig || []).slice().sort(),
+      m.keepers || [], m.formatie || null, per];
+    if (m.aanvoerder) sig.push(m.aanvoerder);   // alleen als gezet: oude handtekeningen blijven gelijk
+    return JSON.stringify(sig);
   }
   function scoreSig(raw) {
     const m = normalizeMatch(raw);

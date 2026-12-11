@@ -297,6 +297,7 @@
       });
       if (Array.isArray(m.aanwezig)) out.aanwezig = m.aanwezig.map(c);
       if (Array.isArray(m.keepers)) out.keepers = m.keepers.map(c);
+      if (typeof m.aanvoerder === 'string') out.aanvoerder = c(m.aanvoerder);
       if (Array.isArray(m.goals)) out.goals = m.goals.map(g => (g && g.by ? Object.assign({}, g, { by: c(g.by) }) : g));
       return out;
     });
@@ -414,7 +415,7 @@
     const d = {
       datum: todayISO(), tegenstander: '', thuisUit: 'thuis',
       aanwezig: St.activePlayers(), keepers: [], periodes: null, locks: [],
-      seed: randSeed(), savedId: null, formatie: lastFormatie(),
+      seed: randSeed(), savedId: null, formatie: lastFormatie(), aanvoerder: '',
       // UI-extra's (lokaal concept, niet in Match)
       periods: st.periods, guests: [], sameKeeper: false, keepersAuto: true, dirty: false, sig: null,
       baseUpdatedAt: null, baseSig: null,   // versie van de opgeslagen wedstrijd waar dit concept op gebaseerd is
@@ -430,6 +431,7 @@
     const d = Object.assign(newDraftShell(st), raw);
     d.aanwezig = uniq(d.aanwezig.filter(Boolean).map(String));
     d.guests = Array.isArray(d.guests) ? d.guests : [];
+    d.aanvoerder = typeof d.aanvoerder === 'string' ? d.aanvoerder : '';
     d.locks = Array.isArray(d.locks) ? d.locks.filter(l => l && l.player != null && l.period != null) : [];
     d.periodes = Array.isArray(d.periodes) && d.periodes.length ? d.periodes.map(normPeriod) : null;
     // Concept van vóór de formatiekeuze: dat schema is 2-1-2. Onbekende id → afleiden uit het schema.
@@ -450,7 +452,7 @@
   }
   function newDraftShell(st) {
     return { datum: todayISO(), tegenstander: '', thuisUit: 'thuis', aanwezig: [], keepers: [], periodes: null, locks: [],
-      seed: randSeed(), savedId: null, formatie: lastFormatie(), periods: st.periods, guests: [], sameKeeper: false, keepersAuto: true, dirty: false, sig: null,
+      seed: randSeed(), savedId: null, formatie: lastFormatie(), aanvoerder: '', periods: st.periods, guests: [], sameKeeper: false, keepersAuto: true, dirty: false, sig: null,
       baseUpdatedAt: null, baseSig: null };
   }
   function draftFromMatch(m) {
@@ -464,7 +466,7 @@
     const d = {
       datum: m.datum || todayISO(), tegenstander: m.tegenstander || '', thuisUit: m.thuisUit === 'uit' ? 'uit' : 'thuis',
       aanwezig, keepers, periodes: periodes.length ? periodes : null, locks: [], seed: randSeed(), savedId: m.id,
-      formatie: formatieId(matchFormation(m)),
+      formatie: formatieId(matchFormation(m)), aanvoerder: typeof m.aanvoerder === 'string' ? m.aanvoerder : '',
       periods: periodes.length || settings().periods, guests: aanwezig.filter(n => !squadNames.has(n)),
       sameKeeper: keepers.length > 1 && keepers.every(k => k && k === keepers[0]), keepersAuto: false, dirty: false, sig: null,
       baseUpdatedAt: +m.updatedAt || 0, baseSig: lineupSig(m),
@@ -534,6 +536,143 @@
 
   // ── Keepers ────────────────────────────────────────────────────────
   // Aantal periodes op doel dit seizoen (zelfde maat als Scheduler.suggestKeepers gebruikt).
+
+  // ── Aanvoerder (rouleert; verantwoordelijk voor de teamspirit) ───────
+  const CAPTAIN_FALLBACK = [
+    { icon: '⚡', titel: 'Power moment', when: 'voor', tekst: 'Start de wedstrijd met een power yell in de kring: zo komt de energie erin.' },
+    { icon: '📣', titel: 'Positief aanmoedigen', when: 'tijdens', tekst: 'Moedig je teamgenoten aan, ook als er iets misgaat.' },
+    { icon: '🎉', titel: 'Vieren', when: 'tijdens', tekst: 'Vier doelpunten en mooie acties samen met het team.' },
+    { icon: '🤝', titel: 'Handjes geven', when: 'na', tekst: 'Geef aan het eind het goede voorbeeld: handjes geven aan de tegenstander.' },
+  ];
+  const captainTasks = () => (Array.isArray(C().CAPTAIN_TASKS) && C().CAPTAIN_TASKS.length ? C().CAPTAIN_TASKS : CAPTAIN_FALLBACK);
+  const CBAND = '<span class="cband" aria-hidden="true">C</span>';
+  // Actieve spelers op alfabet: de vaste volgorde van het rooster bij gelijkstand
+  function captainPlayers() {
+    return St.getSquad().players.filter(p => p.active).map(p => p.name).sort((a, b) => a.localeCompare(b, 'nl'));
+  }
+  // Komende kalenderwedstrijden (met eventuele opgeslagen opstelling) + de rest als geschiedenis
+  function captainBase(ms, excludeId) {
+    const up = (JO10.Fixtures ? upcomingFixtures(ms) : []).map(f => ({ f, m: fxFn('matchFor', [f, ms], null) }));
+    const linked = new Set(up.filter(x => x.m).map(x => String(x.m.id)));
+    const history = canonMatches(ms.filter(m => !linked.has(String(m.id)) && !(excludeId != null && sameId(m.id, excludeId))));
+    const amap = aliasMap();
+    const canon = n => (typeof n === 'string' && amap.get(nameKey(n))) || n;
+    const entry = x => ({
+      datum: x.f.datum,
+      fixed: x.m && typeof x.m.aanvoerder === 'string' && x.m.aanvoerder ? canon(x.m.aanvoerder) : null,
+      candidates: x.m && Array.isArray(x.m.aanwezig) && x.m.aanwezig.length ? x.m.aanwezig.map(canon) : null,
+    });
+    return { up, history, entry };
+  }
+  function runCaptainPlan(players, history, upcoming) {
+    const f = modFn('Scheduler', 'captainPlan');
+    if (f) { try { return f({ players, history, upcoming }); } catch (e) { console.warn(e); } }
+    return { plan: upcoming.map(u => u.fixed || null), counts: {} };
+  }
+  // Rooster voor de komende kalenderwedstrijden → { rows: [{ f, m, name, fixed }], counts, queue }
+  // queue = volgorde van wie daarna aan de beurt is (ook zonder kalender bruikbaar)
+  function captainRota(ms) {
+    ms = ms || St.getMatches();
+    const players = captainPlayers();
+    const { up, history, entry } = captainBase(ms, null);
+    const ups = up.map(entry);
+    const res = runCaptainPlan(players, history, ups);
+    const rows = up.map((x, i) => ({ f: x.f, m: x.m, name: res.plan[i] || null, fixed: !!ups[i].fixed }));
+    const rest = runCaptainPlan(players, history, ups.concat(players.map(() => ({ datum: '9999-12-31', fixed: null, candidates: null })))).plan.slice(ups.length);
+    return { rows, counts: res.counts || {}, queue: rest.filter(Boolean), players };
+  }
+  function captainForFixture(rota, f) { const r = rota.rows.find(x => x.f.id === f.id); return r ? r.name : null; }
+  // Wie is volgens het rooster aan de beurt voor dit concept (uit de aanwezige selectiespelers)
+  function captainSuggestion(d) {
+    const ms = St.getMatches();
+    const players = captainPlayers();
+    const set = new Set(players);
+    const { up, history, entry } = captainBase(ms, d.savedId);
+    let dropped = false;
+    const others = up.filter(x => {
+      if (x.m && sameId(x.m.id, d.savedId)) return false;
+      if (!x.m && !dropped && x.f.datum === d.datum) { dropped = true; return false; }   // de kalenderwedstrijd van dit concept
+      return true;
+    }).map(entry);
+    const mine = { datum: d.datum, fixed: null, candidates: d.aanwezig.filter(n => set.has(n)) };
+    const idx = others.findIndex(u => u.datum > d.datum);
+    const list = idx < 0 ? others.concat([mine]) : others.slice(0, idx).concat([mine], others.slice(idx));
+    const res = runCaptainPlan(players, history, list);
+    return res.plan[list.indexOf(mine)] || '';
+  }
+  // Aanvoerder van het concept: gekozen (en aanwezig), anders volgens het rooster — maar nooit automatisch
+  // bij een wedstrijd in het verleden (dan zou het rooster achteraf iemand een beurt geven).
+  function draftCaptain(d) {
+    if (d.aanvoerder && d.aanwezig.includes(d.aanvoerder)) return { name: d.aanvoerder, auto: false };
+    if ((d.datum || todayISO()) < todayISO()) return { name: '', auto: true };
+    return { name: captainSuggestion(d), auto: true };
+  }
+  function captainCounts(ms, excludeId) {
+    const out = {};
+    canonMatches(ms.filter(m => !(excludeId != null && sameId(m.id, excludeId)))).forEach(m => {
+      if (typeof m.aanvoerder === 'string' && m.aanvoerder) out[m.aanvoerder] = (out[m.aanvoerder] || 0) + 1;
+    });
+    return out;
+  }
+  function captainTasksHTML(name) {
+    const when = { voor: 'Voor de aftrap', tijdens: 'Tijdens de wedstrijd', na: 'Na het laatste fluitsignaal' };
+    return `<ul class="ctasks">${captainTasks().map(t => `<li class="ctask"><span class="ctask__icon" aria-hidden="true">${esc(t.icon)}</span>
+      <span class="ctask__txt"><b>${esc(t.titel)}</b>${when[t.when] ? ` <small>· ${esc(when[t.when])}</small>` : ''}<span>${esc(t.tekst)}</span></span></li>`).join('')}</ul>`;
+  }
+  function openCaptainTasks(name) {
+    openSheet({
+      title: `${CBAND} Taken van de aanvoerder`,
+      body: `<p class="sheet__msg">${name ? `<b>${esc(name)}</b> is aanvoerder. ` : ''}De aanvoerder is verantwoordelijk voor de <b>teamspirit</b>.</p>
+        ${captainTasksHTML(name)}
+        <p class="hint">Iedereen is om de beurt aanvoerder. Het rooster staat bij 📊 Seizoen.</p>`,
+      actions: '<button type="button" class="btn btn--primary btn--block" data-act="sheet-close">Top!</button>',
+    });
+  }
+  function captainCardHTML(ms) {
+    const rota = captainRota(ms);
+    if (!rota.players.length) return '';
+    const counts = rota.counts;
+    const rows = rota.rows.slice(0, S.capAll ? rota.rows.length : 6).map((r, i) => {
+      const d = parseISO(r.f.datum);
+      return `<li class="crota__row${i === 0 ? ' is-next' : ''}">
+        <span class="mrow__date" aria-hidden="true"><b>${d ? d.getDate() : '?'}</b><small>${d ? esc(d.toLocaleDateString('nl-NL', { month: 'short' })) : ''}</small></span>
+        <span class="crota__opp">${r.f.thuisUit === 'uit' ? '✈️' : '🏠'} ${esc(fxShort(r.f))}<small>${esc(fmtDate(r.f.datum, { weekday: 'short', day: 'numeric', month: 'short' }))}</small></span>
+        <span class="crota__name">${r.name ? `${CBAND} ${esc(r.name)}` : '<span class="hint">–</span>'}${r.fixed ? '<small>vastgelegd</small>' : ''}</span></li>`;
+    }).join('');
+    const been = Object.keys(counts).filter(n => counts[n].n > 0).sort((a, b) => counts[b].n - counts[a].n || a.localeCompare(b, 'nl'));
+    const notYet = rota.players.filter(n => !(counts[n] && counts[n].n > 0));
+    const queue = rota.queue.slice(0, 5);
+    return `<div class="card" id="captains">
+      <div class="card__head"><h2 class="card__title">${CBAND} Aanvoerder</h2>
+        <button type="button" class="link-btn" data-act="captain-tasks">Taken</button></div>
+      <p class="hint">De aanvoerder zorgt voor de teamspirit: ⚡ power moment, 📣 aanmoedigen, 🎉 vieren en 🤝 handjes geven. Iedereen is om de beurt.</p>
+      ${rota.rows.length ? `<ol class="crota">${rows}</ol>
+        ${rota.rows.length > 6 ? `<button type="button" class="link-btn fx-more" data-act="cap-all">${S.capAll ? 'Minder tonen' : `Alle ${rota.rows.length} wedstrijden`}</button>` : ''}`
+        : `<p class="crota__queue">Volgende aan de beurt: ${queue.map((n, i) => (i === 0 ? `<b>${esc(n)}</b>` : esc(n))).join(', ')}${rota.queue.length > 5 ? ', …' : ''}</p>`}
+      <details class="fx-past"><summary>Wie was al aanvoerder (${been.length})</summary>
+        ${been.length ? `<ul class="cbeen">${been.map(n => `<li>${esc(n)} <b>${counts[n].n}×</b></li>`).join('')}</ul>` : '<p class="hint">Nog niemand.</p>'}
+        ${notYet.length ? `<p class="hint">Nog niet geweest: ${notYet.map(esc).join(', ')}</p>` : ''}</details>
+      <p class="hint">Wie het minst vaak aanvoerder was, is aan de beurt (bij gelijkstand op alfabet). Is iemand er niet bij, dan kies je in het Wedstrijd-scherm een ander; die schuift dan door.</p>
+    </div>`;
+  }
+  function captainPickHTML(d) {
+    const sug = captainSuggestion(d);
+    const past = (d.datum || todayISO()) < todayISO();
+    const valid = d.aanvoerder && d.aanwezig.includes(d.aanvoerder);
+    const counts = captainCounts(St.getMatches(), d.savedId);
+    const opts = `<option value="">${past ? '— geen aanvoerder —' : sug ? `Volgens rooster: ${esc(sug)}` : '— kies aanvoerder —'}</option>` +
+      d.aanwezig.map(n => `<option value="${esc(n)}"${valid && n === d.aanvoerder ? ' selected' : ''}>${esc(n)} · ${counts[n] ? `${counts[n]}× aanvoerder` : 'nog niet geweest'}</option>`).join('');
+    let hint = '';
+    if (d.aanvoerder && !valid) hint = `<p class="note note--warn">⚠️ ${esc(d.aanvoerder)} is niet aanwezig.${!past && sug ? ` Volgens het rooster wordt <b>${esc(sug)}</b> aanvoerder.` : ''}</p>`;
+    else if (!valid && !past && sug) hint = `<p class="hint">💡 <b>${esc(sug)}</b> is aan de beurt (${counts[sug] ? `${counts[sug]}× aanvoerder geweest` : 'nog niet geweest'}).</p>`;
+    else if (valid && !past && sug && sug !== d.aanvoerder) hint = `<p class="hint">Volgens het rooster was ${esc(sug)} aan de beurt. <button type="button" class="link-btn" data-act="captain-auto">Rooster volgen</button></p>`;
+    return `<div class="captain-pick">
+      <label class="keeper-row"><span class="keeper-row__label">${CBAND} Aanvoerder</span>
+        <select class="input select" data-change="captain">${opts}</select></label>
+      ${hint}
+      <button type="button" class="link-btn" data-act="captain-tasks">Taken van de aanvoerder ›</button></div>`;
+  }
+
   function keeperCounts(history) {
     const c = {};
     history.forEach(m => (m.periodes || []).forEach(p => Object.entries(p.posities || {}).forEach(([n, code]) => { if (code === 'K') c[n] = (c[n] || 0) + 1; })));
@@ -1072,8 +1211,9 @@
     return `<div class="home-status${mod ? ` home-status--${mod}` : ''}"><span class="home-status__icon" aria-hidden="true">${icon}</span>
       <span class="home-status__txt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></div>`;
   }
-  function nextCardHTML(f, ms) {
+  function nextCardHTML(f, ms, rota) {
     const m = fxFn('matchFor', [f, ms], null);
+    const cap = rota ? captainForFixture(rota, f) : null;
     const d = S.draft;
     const days = daysUntil(f.datum);
     const chip = days === 0 ? 'Vandaag' : days === 1 ? 'Morgen' : days != null ? `Over ${days} dagen` : '';
@@ -1105,6 +1245,7 @@
       <h2 class="home-next__opp" id="home-next-opp"><span class="sr-only">Tegen </span>${esc(fxShort(f))}</h2>
       <p class="home-next__when">${esc(fmtDate(f.datum, { weekday: 'long', day: 'numeric', month: 'long' }))}${f.tijd ? ` · <b>${esc(f.tijd)}</b>` : ''}</p>
       <ul class="home-facts">${facts}</ul>
+      ${cap ? `<button type="button" class="home-cap" data-act="captain-tasks" data-name="${esc(cap)}">${CBAND}<span>Aanvoerder <b>${esc(cap)}</b></span><small>Taken ›</small></button>` : ''}
       ${status}
       <div class="btn-grid home-next__btns">${btns}</div>
     </section>`;
@@ -1139,7 +1280,7 @@
     const week = wk && wk.week != null ? wk.week : null;
     return { t, week, mat: week != null ? (Cal.material[String(week)] || null) : null };
   }
-  function laterHTML(list, ms) {
+  function laterHTML(list, ms, rota) {
     const tr = nextTraining();
     if (!list.length && !tr) return '';
     const rows = list.map(f => {
@@ -1148,7 +1289,7 @@
       return `<button type="button" class="mrow mrow--compact" data-act="${m ? 'go-match' : 'fx-plan'}" data-id="${esc(m ? m.id : f.id)}">
         <span class="mrow__date" aria-hidden="true"><b>${d ? d.getDate() : '?'}</b><small>${d ? esc(d.toLocaleDateString('nl-NL', { month: 'short' })) : ''}</small></span>
         <span class="mrow__main"><span class="mrow__opp">${f.thuisUit === 'uit' ? '✈️' : '🏠'} ${esc(fxShort(f))}</span>
-          <span class="mrow__meta">${esc(fmtDate(f.datum, { weekday: 'short' }) + (f.tijd ? ' ' + f.tijd : ''))}</span></span>
+          <span class="mrow__meta">${esc(fmtDate(f.datum, { weekday: 'short' }) + (f.tijd ? ' ' + f.tijd : ''))}${(() => { const c = rota && captainForFixture(rota, f); return c ? ` · <span class="mrow__cap">${CBAND} ${esc(c)}</span>` : ''; })()}</span></span>
         <span class="fx-tag${m ? ' fx-tag--ok' : ''}">${m ? '✓ klaar' : 'Opstelling ›'}</span></button>`;
     }).join('');
     let trRow = '';
@@ -1190,14 +1331,15 @@
     const el = screenEl('start');
     const ms = St.getMatches();
     const up = upcomingFixtures(ms);
+    let rota = null; try { rota = captainRota(ms); } catch (e) { console.warn(e); }
     const name = me();
     el.innerHTML = `<div class="container">
       <div class="page-head home-head"><h1 class="page-title">${name ? `Hoi ${esc(name)} 👋` : 'Welkom 👋'}</h1>
         <p class="hint">${esc(C().CALENDAR_TEAM || TEAM())}</p></div>
       ${liveCardHTML()}
       ${tourHintHTML()}
-      ${up.length ? nextCardHTML(up[0], ms) : noFixtureCardHTML()}
-      ${laterHTML(up.slice(1, 4), ms)}
+      ${up.length ? nextCardHTML(up[0], ms, rota) : noFixtureCardHTML()}
+      ${laterHTML(up.slice(1, 4), ms, rota)}
       ${playedHTML(ms)}
       ${trainersCardHTML()}
       ${tourMod() ? '<p class="tour-link"><button type="button" class="link-btn" data-act="tour-open">🧭 Rondleiding door de app</button></p>' : ''}
@@ -1692,11 +1834,12 @@
       if (differs) hint += ` <button type="button" class="link-btn" data-act="keeper-suggest">Gebruik voorstel</button>`;
     }
     const missing = !keepersValid(d) && d.aanwezig.length >= MIN_PLAYERS();
-    el.innerHTML = `<h2 class="card__title"><span class="step-num" aria-hidden="true">3</span> Keepers &amp; formatie</h2>
+    el.innerHTML = `<h2 class="card__title"><span class="step-num" aria-hidden="true">3</span> Keepers, aanvoerder &amp; formatie</h2>
       <div class="keeper-rows">${rows}</div>
       ${halves.length > 1 ? `<label class="switch"><input type="checkbox" data-change="same-keeper"${d.sameKeeper ? ' checked' : ''}><span class="switch__track" aria-hidden="true"></span><span>Zelfde keeper hele wedstrijd</span></label>` : ''}
       ${hint ? `<p class="hint">${hint}</p>` : ''}
       ${missing ? '<p class="note note--warn">⚠️ Kies voor elke helft een keeper.</p>' : ''}
+      ${captainPickHTML(d)}
       ${formationHTML(d)}`;
   }
   function formationHTML(d) {
@@ -1997,7 +2140,7 @@
       const posities = {}; Object.entries(per.posities).forEach(([n, c]) => { if (FIELD.includes(c)) posities[n] = c; });
       return { posities, wissels: per.wissels.filter(n => !posities[n]) };
     });
-    return Object.assign({}, existing || {}, {
+    const out = Object.assign({}, existing || {}, {
       id: existing ? existing.id : (d.savedId != null ? d.savedId : Date.now()),
       titel: titelOf(tegenstander, d.thuisUit),
       datum: d.datum || todayISO(),
@@ -2007,6 +2150,10 @@
       // nieuw (optioneel, v1 negeert het): formatie waarmee gespeeld wordt
       formatie: d.formatie || DEFAULT_FORMATIE(), format: { formation: draftFormation(d) },
     });
+    // Aanvoerder: gekozen, of volgens het rooster (niet achteraf invullen bij een gespeelde wedstrijd)
+    const cap = draftCaptain(d).name;
+    if (cap) out.aanvoerder = cap; else delete out.aanvoerder;
+    return out;
   }
   // Eén opslag tegelijk: een dubbele tik (of "Opslaan" + "Start live") tijdens een trage Firebase-flush
   // mag geen tweede wedstrijd met een nieuw Date.now()-id aanmaken.
@@ -2055,6 +2202,7 @@
     }
     const rec = saved && saved.id != null ? saved : match;
     d.savedId = rec.id; d.dirty = false;
+    d.aanvoerder = typeof match.aanvoerder === 'string' ? match.aanvoerder : '';
     const cur = findMatch(rec.id) || rec;
     d.baseUpdatedAt = +cur.updatedAt || Date.now(); d.baseSig = lineupSig(cur);
     persistDraft(true);
@@ -2375,6 +2523,7 @@
         <div class="stat"><span class="stat__num">${gf}<small>–</small>${ga}</span><span class="stat__label">doelpunten</span></div>
       </div>
       ${posHistoryHTML(ms)}
+      ${captainCardHTML(ms)}
       ${trainingenHTML()}
       ${programmaHTML(ms)}
       <div class="card"><h2 class="card__title">Speeltijd & posities</h2>
@@ -2430,6 +2579,7 @@
       <div class="card">
         <div class="detail-head"><h1 class="detail-title">${m.thuisUit === 'uit' ? '✈️' : '🏠'} ${esc(m.tegenstander || 'Onbekend')}</h1>
           <p class="hint">${esc(fmtDate(m.datum, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))} · ${m.thuisUit === 'uit' ? 'uit' : 'thuis'}${m.periodes.length ? ` · formatie ${esc(formatieId(matchFormation(m)))}` : ''}</p>
+          ${m.aanvoerder ? `<p class="detail-cap">${CBAND} Aanvoerder: <b>${esc(m.aanvoerder)}</b></p>` : ''}
           ${byLong(m) ? `<p class="attrib"><span aria-hidden="true">✏️</span> <span>${esc(byLong(m))}</span></p>` : ''}
           ${r ? `<p class="detail-score res res--${r}">${RESULT_ICON[r]} ${RESULT_LABEL[r]} <b>${m.score.home}–${m.score.away}</b></p>` : ''}</div>
         <div class="subcard"><h3 class="subcard__title">Uitslag</h3>${scoreEditorHTML(m)}</div>
@@ -3028,6 +3178,9 @@
     'conflict-load': () => conflictLoad(),
     'conflict-keep': () => conflictKeep(),
     'fx-all': () => { S.fxAll = !S.fxAll; renderSeizoen(); },
+    'cap-all': () => { S.capAll = !S.capAll; renderSeizoen(); },
+    'captain-tasks': ds => openCaptainTasks(ds.name || (S.screen === 'wedstrijd' ? draftCaptain(S.draft).name : '')),
+    'captain-auto': () => { S.draft.aanvoerder = ''; changed(); refreshDraftUI(['keepers', 'actions']); },
     'tr-all': () => { S.trAll = !S.trAll; renderSeizoen(); },
     'cal-refresh': () => calRefresh(true),
     'cal-import': () => { const i = doc.getElementById('cal-file'); if (i) i.click(); },
@@ -3054,6 +3207,7 @@
       else if (d.keepersAuto) autoKeepers(d);
       changed(); refreshDraftUI(['keepers', 'generate', 'schema', 'actions']);
     },
+    captain: (el) => { S.draft.aanvoerder = el.value; changed(); refreshDraftUI(['keepers', 'actions']); },
     minutes: el => setMinutes(el.value),
     'import-file': el => onImportFile(el),
     'cal-file': el => onCalendarFile(el),

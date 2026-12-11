@@ -330,3 +330,14 @@
 @media (prefers-reduced-motion: reduce) {
   .live-root *, .live-sheet, .live-sheet-backdrop { animation: none !important; transition: none !important; }
 }
+
+/* Aanvoerder: power moment / aanmoedigen / handjes geven */
+.live-captain { border: 2px solid #facc15; }
+.live-captain-head { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; }
+.live-captain-head > span:last-child { display: grid; }
+.live-captain-head small { color: var(--live-muted); font-size: 0.85rem; font-weight: 600; }
+.live-cband { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; flex: none;
+  background: #facc15; color: #422006; font-weight: 900; font-size: 1.2rem; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); }
+.live-captain-tasks { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.live-captain-tasks li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; }
+.live-captain-icon { font-size: 1.5rem; line-height: 1; flex: none; }
