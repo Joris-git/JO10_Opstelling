@@ -252,6 +252,8 @@ De aanvoerder is verantwoordelijk voor de teamspirit. Taken in `Config.CAPTAIN_T
 - Waar: Wedstrijd-scherm stap 3 (keuzelijst "Volgens rooster: X" + taken), Start (knop "Aanvoerder X" in Volgende wedstrijd,
   naam bij "Daarna"), Seizoen (kaart "Aanvoerder": rooster, wie al geweest is), wedstrijddetail, Live (kaart met power moment
   vóór de aftrap, aanmoedigen in de rust, handjes geven na afloop; naam in de kop), WhatsApp-tekst en PNG-kop.
+- Gele aanvoerdersband (C) bij de aanvoerder in de opstelling: veld- en wisselchips (`chipHTML`, optie `o.captain`), tabel
+  (naamkolom), Live-veld en -bank, PNG-chips (`drawChip`, `chip.captain`). In de editor volgt de band `draftCaptain(d)`.
 - Firebase: `aanvoerder` is een tekstveld ≤ 200 en valt onder `$other` in de bestaande regels (geen nieuwe regels nodig);
   `checkTeamData` controleert het. `Store.lineupSig` neemt de aanvoerder alleen mee als die gezet is (oude handtekeningen gelijk).
 
