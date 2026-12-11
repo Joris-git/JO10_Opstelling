@@ -576,10 +576,20 @@
     const players = captainPlayers();
     const { up, history, entry } = captainBase(ms, null);
     const ups = up.map(entry);
+    // Het concept dat je nu voorbereidt telt direct mee (ook vóór opslaan): kies je iemand anders, dan schuift het rooster mee.
+    const d = S.draft;
+    const draftRow = d ? up.findIndex(x => (x.m && d.savedId != null && sameId(x.m.id, d.savedId)) || (!x.m && draftForFixture(x.f))) : -1;
+    let draftPick = false;
+    if (draftRow >= 0) {
+      const sq = new Set(players);
+      const cap = d.aanvoerder && d.aanwezig.includes(d.aanvoerder) ? d.aanvoerder : null;
+      draftPick = !!cap && cap !== ups[draftRow].fixed;
+      ups[draftRow] = { datum: ups[draftRow].datum, fixed: cap || ups[draftRow].fixed, candidates: d.aanwezig.filter(n => sq.has(n)) };
+    }
     const res = runCaptainPlan(players, history, ups);
-    const rows = up.map((x, i) => ({ f: x.f, m: x.m, name: res.plan[i] || null, fixed: !!ups[i].fixed }));
+    const rows = up.map((x, i) => ({ f: x.f, m: x.m, name: res.plan[i] || null, fixed: !!ups[i].fixed, draft: i === draftRow && draftPick }));
     const rest = runCaptainPlan(players, history, ups.concat(players.map(() => ({ datum: '9999-12-31', fixed: null, candidates: null })))).plan.slice(ups.length);
-    return { rows, counts: res.counts || {}, queue: rest.filter(Boolean), players };
+    return { rows, counts: res.counts || {}, queue: rest.filter(Boolean), players, draftRow, order: res.order || players };
   }
   function captainForFixture(rota, f) { const r = rota.rows.find(x => x.f.id === f.id); return r ? r.name : null; }
   // Wie is volgens het rooster aan de beurt voor dit concept (uit de aanwezige selectiespelers)
@@ -637,7 +647,7 @@
       return `<li class="crota__row${i === 0 ? ' is-next' : ''}">
         <span class="mrow__date" aria-hidden="true"><b>${d ? d.getDate() : '?'}</b><small>${d ? esc(d.toLocaleDateString('nl-NL', { month: 'short' })) : ''}</small></span>
         <span class="crota__opp">${r.f.thuisUit === 'uit' ? '✈️' : '🏠'} ${esc(fxShort(r.f))}<small>${esc(fmtDate(r.f.datum, { weekday: 'short', day: 'numeric', month: 'short' }))}</small></span>
-        <span class="crota__name">${r.name ? `${CBAND} ${esc(r.name)}` : '<span class="hint">–</span>'}${r.fixed ? '<small>vastgelegd</small>' : ''}</span></li>`;
+        <span class="crota__name">${r.name ? `${CBAND} ${esc(r.name)}` : '<span class="hint">–</span>'}${r.draft ? '<small>gekozen · nog niet opgeslagen</small>' : r.fixed ? '<small>vastgelegd</small>' : ''}</span></li>`;
     }).join('');
     const been = Object.keys(counts).filter(n => counts[n].n > 0).sort((a, b) => counts[b].n - counts[a].n || a.localeCompare(b, 'nl'));
     const notYet = rota.players.filter(n => !(counts[n] && counts[n].n > 0));
@@ -653,11 +663,18 @@
       <details class="fx-past"><summary>Wie was al aanvoerder (${been.length})</summary>
         ${been.length ? `<ul class="cbeen">${been.map(n => `<li>${esc(n)} <b>${counts[n].n}×</b></li>`).join('')}</ul>` : '<p class="hint">Nog niemand.</p>'}
         ${notYet.length ? `<p class="hint">Nog niet geweest: ${notYet.map(esc).join(', ')}</p>` : ''}</details>
-      <p class="hint">Wie het minst vaak aanvoerder was, is aan de beurt (bij gelijkstand op alfabet). Is iemand er niet bij, dan kies je in het Wedstrijd-scherm een ander; die schuift dan door.</p>
+      <p class="hint">Het rooster begint bij de eerste aanvoerder${rota.order[0] && (been.length || rota.rows.some(r => r.fixed)) ? ` (${esc(rota.order[0])})` : ''} en gaat verder op alfabet; wie het minst vaak aanvoerder was, gaat voor. Kies je in het Wedstrijd-scherm iemand anders, dan past het rooster zich aan: wie werd overgeslagen, is daarna aan de beurt.</p>
     </div>`;
   }
   function captainPickHTML(d) {
     const sug = captainSuggestion(d);
+    // Wie zijn daarna aan de beurt (volgens het rooster mét de keuze van dit concept)
+    const nextTxt = () => {
+      let rota; try { rota = captainRota(); } catch (e) { return ''; }
+      if (rota.draftRow < 0) return '';
+      const names = rota.rows.slice(rota.draftRow + 1).map(r => r.name).filter(Boolean).concat(rota.queue).slice(0, 3);
+      return names.length ? ` Daarna: ${names.map(esc).join(', ')}.` : '';
+    };
     const past = (d.datum || todayISO()) < todayISO();
     const valid = d.aanvoerder && d.aanwezig.includes(d.aanvoerder);
     const counts = captainCounts(St.getMatches(), d.savedId);
@@ -665,8 +682,9 @@
       d.aanwezig.map(n => `<option value="${esc(n)}"${valid && n === d.aanvoerder ? ' selected' : ''}>${esc(n)} · ${counts[n] ? `${counts[n]}× aanvoerder` : 'nog niet geweest'}</option>`).join('');
     let hint = '';
     if (d.aanvoerder && !valid) hint = `<p class="note note--warn">⚠️ ${esc(d.aanvoerder)} is niet aanwezig.${!past && sug ? ` Volgens het rooster wordt <b>${esc(sug)}</b> aanvoerder.` : ''}</p>`;
-    else if (!valid && !past && sug) hint = `<p class="hint">💡 <b>${esc(sug)}</b> is aan de beurt (${counts[sug] ? `${counts[sug]}× aanvoerder geweest` : 'nog niet geweest'}).</p>`;
-    else if (valid && !past && sug && sug !== d.aanvoerder) hint = `<p class="hint">Volgens het rooster was ${esc(sug)} aan de beurt. <button type="button" class="link-btn" data-act="captain-auto">Rooster volgen</button></p>`;
+    else if (!valid && !past && sug) hint = `<p class="hint">💡 <b>${esc(sug)}</b> is aan de beurt (${counts[sug] ? `${counts[sug]}× aanvoerder geweest` : 'nog niet geweest'}).${nextTxt()}</p>`;
+    else if (valid && !past && sug && sug !== d.aanvoerder) hint = `<p class="hint">Volgens het rooster was ${esc(sug)} aan de beurt. Het rooster past zich aan.${nextTxt()} <button type="button" class="link-btn" data-act="captain-auto">Rooster volgen</button></p>`;
+    else if (valid && !past) hint = `<p class="hint">${nextTxt().trim()}</p>`;
     return `<div class="captain-pick">
       <label class="keeper-row"><span class="keeper-row__label">${CBAND} Aanvoerder</span>
         <select class="input select" data-change="captain">${opts}</select></label>

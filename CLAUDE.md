@@ -244,7 +244,10 @@ De aanvoerder is verantwoordelijk voor de teamspirit. Taken in `Config.CAPTAIN_T
 'voor'|'tijdens'|'na' }`): ⚡ power moment vóór de aftrap, 📣 positief aanmoedigen, 🎉 doelpunten/mooie acties vieren,
 🤝 handjes geven aan de tegenstander na afloop.
 - Rooster (`Scheduler.captainPlan`, puur): wie het minst vaak aanvoerder was is aan de beurt; gelijkstand → wie het langst
-  geleden was, dan alfabet (actieve spelers). Al vastgelegde aanvoerders van komende wedstrijden tellen vooraf mee; voor een
+  geleden was, dan alfabet (actieve spelers) **beginnend bij de allereerste aanvoerder** (vroegste datum, ook een vastgelegde
+  komende wedstrijd) en rondlopend — kiest de trainer als eerste iemand halverwege het alfabet, dan gaat de rij vanaf die speler
+  verder. Geeft ook `order` terug. Het concept in de editor telt in `captainRota` direct mee (`draftRow`, rij "gekozen · nog
+  niet opgeslagen"), zodat Start/Seizoen/editor ("Daarna: …") meteen het aangepaste rooster tonen. Al vastgelegde aanvoerders van komende wedstrijden tellen vooraf mee; voor een
   opgeslagen wedstrijd zijn alleen de aanwezigen kandidaat. Afwezig → volgende in de rij, de overgeslagen speler blijft eerst.
 - App: `captainRota` (komende kalenderwedstrijden), `captainSuggestion(draft)` (zelfde berekening, dus Start, Seizoen en
   editor noemen dezelfde naam), `draftCaptain` (gekozen + aanwezig, anders rooster; **nooit automatisch** bij een datum in het
