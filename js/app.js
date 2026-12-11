@@ -647,7 +647,8 @@
         <button type="button" class="link-btn" data-act="captain-tasks">Taken</button></div>
       <p class="hint">De aanvoerder zorgt voor de teamspirit: ⚡ power moment, 📣 aanmoedigen, 🎉 vieren en 🤝 handjes geven. Iedereen is om de beurt.</p>
       ${rota.rows.length ? `<ol class="crota">${rows}</ol>
-        ${rota.rows.length > 6 ? `<button type="button" class="link-btn fx-more" data-act="cap-all">${S.capAll ? 'Minder tonen' : `Alle ${rota.rows.length} wedstrijden`}</button>` : ''}`
+        ${rota.rows.length > 6 ? `<button type="button" class="link-btn fx-more" data-act="cap-all">${S.capAll ? 'Minder tonen' : `Alle ${rota.rows.length} wedstrijden`}</button>` : ''}
+        ${rota.rows.length < 4 && queue.length ? `<p class="crota__queue">Daarna aan de beurt: ${queue.map(esc).join(', ')}${rota.queue.length > 5 ? ', …' : ''}</p>` : ''}`
         : `<p class="crota__queue">Volgende aan de beurt: ${queue.map((n, i) => (i === 0 ? `<b>${esc(n)}</b>` : esc(n))).join(', ')}${rota.queue.length > 5 ? ', …' : ''}</p>`}
       <details class="fx-past"><summary>Wie was al aanvoerder (${been.length})</summary>
         ${been.length ? `<ul class="cbeen">${been.map(n => `<li>${esc(n)} <b>${counts[n].n}×</b></li>`).join('')}</ul>` : '<p class="hint">Nog niemand.</p>'}
