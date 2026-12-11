@@ -231,6 +231,12 @@ app-adres met de melding dat de beveiliging nog niet aan staat).
   "Laad versie van Mark" / "Mijn versie houden". Opslaan terwijl de opstelling elders gewijzigd is → bevestigen.
 - Nieuwe wedstrijd opslaan terwijl er al één is met dezelfde datum en tegenstander → bevestigen (geen dubbele).
 
+### Posities afgelopen wedstrijden (Seizoen)
+Bovenaan 📊 Seizoen: kaart "🧩 Posities afgelopen wedstrijden" (`posHistoryHTML`). Rij per speler, kolom per gespeelde
+wedstrijd (nieuwste links; tik op de kop → wedstrijddetail), per wedstrijd vier gekleurde blokjes (positie per periode,
+W = wissel, "afw." = niet aanwezig) en een totaalkolom. Keuze 3 / 5 / 10 / Alle wedstrijden, onthouden in localStorage
+`jo10_posn_v1` (standaard 5). Alleen weergave: geen nieuwe velden in het datamodel.
+
 ### Rondleiding (`JO10.Tour`)
 Schermvullende, veegbare kaartjes (scroll-snap, Volgende/Terug, stipjes, "Overslaan", laatste kaart "Aan de slag" +
 "Tweede trainer uitnodigen"); `role="dialog"`, focus-trap, Escape = overslaan, pijltjestoetsen, rest van de pagina `inert`,

@@ -2286,6 +2286,52 @@
       return { name: p.name, active: p.active, matches: +s.matches || 0, K, V, M, S: Sx, W, total, pct: total ? Math.round(played / total * 100) : null };
     }).filter(r => r.active || r.total > 0);
   }
+  // ── Posities afgelopen wedstrijden: per speler per wedstrijd de positie in elke periode ──
+  const POSN_KEY = 'jo10_posn_v1';
+  const POSN_OPTIONS = [3, 5, 10, 0];   // 0 = alle
+  function posN() { const raw = lsGet(POSN_KEY); const v = raw == null || raw === '' ? NaN : +raw; return POSN_OPTIONS.includes(v) ? v : 5; }
+  function posHistoryHTML(all) {
+    const today = todayISO();
+    const played = canonMatches(all.filter(m => m && Array.isArray(m.periodes) && m.periodes.length && (m.score || (m.datum && m.datum <= today))))
+      .sort(byDate).reverse();
+    if (!played.length) return '';
+    const n = posN();
+    const list = n ? played.slice(0, n) : played;
+    const sq = St.getSquad();
+    const names = uniq(sq.players.filter(p => p.active).map(p => p.name)
+      .concat(...list.map(m => namesOf(m.periodes)).map(a => a.filter(x => sq.players.some(p => p.name === x)))));
+    const order = new Map(sq.players.map((p, i) => [p.name, i]));
+    names.sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999) || a.localeCompare(b));
+    const head = list.map(m => {
+      const d = parseISO(m.datum);
+      return `<th scope="col" class="ph__match" title="${esc(`${m.tegenstander || ''} · ${fmtDate(m.datum)}`)}">
+        <button type="button" class="ph__mbtn" data-act="open-match" data-id="${esc(m.id)}">
+          <span class="ph__date">${d ? `${d.getDate()}/${d.getMonth() + 1}` : '–'}</span>
+          <span class="ph__opp">${esc((m.tegenstander || '?').slice(0, 9))}</span></button></th>`;
+    }).join('');
+    const rows = names.map(nm => {
+      const tot = { K: 0, V: 0, M: 0, S: 0, W: 0 };
+      const cells = list.map(m => {
+        const codes = m.periodes.map(per => codeOf(per, nm));
+        if (codes.every(c => !c)) return '<td class="ph__cell ph__cell--away"><span class="ph__away">afw.</span></td>';
+        codes.forEach(c => { if (c && tot[c] != null) tot[c]++; });
+        return `<td class="ph__cell"><span class="ph__codes">${codes.map((c, i) => c
+          ? `<span class="pd pd--${c}" title="P${i + 1}: ${esc(POS(c).label)}">${esc(POS(c).short || c)}</span>`
+          : '<span class="pd pd--none">·</span>').join('')}</span></td>`;
+      }).join('');
+      const totHTML = ['K', 'V', 'M', 'S', 'W'].filter(c => tot[c]).map(c => `<span class="pt pt--${c}">${tot[c]}${esc(POS(c).short || c)}</span>`).join('') || '–';
+      return `<tr><th scope="row" class="ph__name">${esc(nm)}</th>${cells}<td class="ph__tot">${totHTML}</td></tr>`;
+    }).join('');
+    const seg = POSN_OPTIONS.map(v => `<button type="button" class="seg__btn" data-act="posn" data-v="${v}" aria-pressed="${n === v}">${v ? v : 'Alle'}</button>`).join('');
+    return `<div class="card" id="pos-history"><div class="card__head"><h2 class="card__title">🧩 Posities afgelopen wedstrijden</h2></div>
+      <div class="ph__ctl"><span class="ph__ctl-label" id="lbl-posn">Aantal wedstrijden</span>
+        <div class="seg seg--sm" role="group" aria-labelledby="lbl-posn">${seg}</div></div>
+      <div class="table-wrap"><table class="ph"><thead><tr><th scope="col" class="ph__name">Speler</th>${head}<th scope="col" class="ph__tot">Totaal</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <p class="hint">Per wedstrijd de positie in periode 1 t/m ${Math.max(...list.map(m => m.periodes.length))}, nieuwste wedstrijd links. Tik op een wedstrijd voor de opstelling.</p>
+      ${legendHTML()}</div>`;
+  }
+
   function renderSeizoen() {
     const el = screenEl('seizoen');
     if (S.season.detailId != null) {
@@ -2328,6 +2374,7 @@
         <div class="stat"><span class="stat__num stat__num--rec"><span class="c-W">${rec.W}</span>-<span class="c-G">${rec.G}</span>-<span class="c-V">${rec.V}</span></span><span class="stat__label">W-G-V</span></div>
         <div class="stat"><span class="stat__num">${gf}<small>–</small>${ga}</span><span class="stat__label">doelpunten</span></div>
       </div>
+      ${posHistoryHTML(ms)}
       ${trainingenHTML()}
       ${programmaHTML(ms)}
       <div class="card"><h2 class="card__title">Speeltijd & posities</h2>
@@ -2939,6 +2986,7 @@
     'score-clear': ds => clearScore(ds.id),
     'open-match': ds => { S.season.detailId = ds.id; S.scroll.seizoenList = root.scrollY; renderSeizoen(); root.scrollTo(0, 0); },
     'close-detail': () => { S.season.detailId = null; renderSeizoen(); root.scrollTo(0, S.scroll.seizoenList || 0); },
+    posn: ds => { lsSet(POSN_KEY, String(+ds.v)); renderSeizoen(); },
     sort: ds => { const k = ds.k; if (S.season.sort === k) S.season.dir *= -1; else { S.season.sort = k; S.season.dir = k === 'name' ? 1 : -1; } renderSeizoen(); },
     'edit-match': ds => editMatch(ds.id),
     'delete-match': ds => deleteMatch(ds.id),
