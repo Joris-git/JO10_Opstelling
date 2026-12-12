@@ -271,7 +271,8 @@ respecteert `prefers-reduced-motion`. Illustraties zijn HTML/CSS in de stijl van
 met echte spelersnamen/volgende wedstrijd als die er zijn (altijd ge-escaped).
 ```js
 decide({ seen, hasMatches, hasMe, usedBefore, liveRunning }) → 'tour'|'hint'|'none'   // puur, getest
-readLocal(storage, cfg) → { seen, hasMatches, hasMe, usedBefore }   // lezen vóór Store.init
+decideWelcome({ viaLink, welcomed, hasMe, hasMatches, usedBefore, liveRunning }) → bool  // welkomstronde na teamlink
+readLocal(storage, cfg) → { seen, welcomed, hasMatches, hasMe, usedBefore }   // lezen vóór Store.init
 markSeen() / isSeen() ; open({ name, players, next, team, onClose(reason), onInvite }) ; close() ; isOpen()
 ```
 - Vlag: localStorage `jo10_rondleiding_v1` (`Config.LS_TOUR`), gezet bij openen of bij wegklikken van de hint.
@@ -280,6 +281,20 @@ markSeen() / isSeen() ; open({ name, players, next, team, onClose(reason), onInv
 - Bestaande gebruiker (wedstrijden in de lokale cache, naam gezet of v2 eerder geopend) → geen automatische rondleiding,
   wel eenmalig wegklikbaar kaartje "Nieuw: rondleiding door de app" op Start.
 - Opnieuw bekijken: Team → ❓ Hulp → "❓ Rondleiding", of de link onderaan Start (`App.tour()`).
+
+### Welkomstronde na de teamlink
+Wie de teamlink opent (`#k=…`, of plakt op het slotscherm) krijgt na een geslaagde `Store.useKey` (ook `timeout`) een korte
+welkomstronde in een sheet (`sheet--welkom`, 3 stappen met stipjes): 1) **Welkom** — uitgenodigd om samen
+`Config.CALENDAR_TEAM` te coachen, wie er al trainer is, eerstvolgende wedstrijd; 2) **Wie ben jij?** — bestaande trainer kiezen
+of naam typen (nieuwe naam → `Store.addTrainer` met rol `trainer`, nooit hoofdtrainer); 3) **Zo werkt het** — Start, Wedstrijd,
+Live, Samen, de teamlink bewaren (iPhone-beginscherm: link één keer plakken) → "Aan de slag" of "Bekijk de rondleiding".
+- Wanneer: `Tour.decideWelcome({ viaLink, welcomed, hasMe, hasMatches, usedBefore, liveRunning })` (puur, getest): alleen na
+  een teamlink, één keer per toestel (localStorage `jo10_welkom_v1`, `Config.LS_WELCOME`), nooit tijdens live, niet voor een
+  trainer die dit toestel al gebruikte (naam én wedstrijden/eerder geopend). `hasMe`/`hasMatches`/`usedBefore` = `Tour.readLocal`
+  vóór `Store.init`.
+- Vervangt dan de automatische rondleiding en "Wie ben jij?" (`S.welcomeWait` tijdens de sleutelcontrole); de rondleiding telt als
+  gezien. Werkt de link niet, dan alsnog rondleiding/"Wie ben jij?" (`introFallback`). Wegklikken zonder naam → "Wie ben jij?"
+  in een volgende sessie. Trainers/volgende wedstrijd die tijdens stap 1–2 binnenkomen worden bijgewerkt.
 
 ### Speelkalender
 Bron: `Config.CALENDAR_URL`, de VoetbalAssist-iCal van team O10-3 op de clubsite. Die bevat wedstrijden

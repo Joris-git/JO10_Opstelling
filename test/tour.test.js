@@ -39,7 +39,7 @@ test('decide: lopende live-wedstrijd → niet automatisch (en vlag blijft onaang
 
 test('readLocal: leeg toestel', () => {
   const st = Tour.readLocal(fakeStorage(), Config);
-  assert.deepEqual(st, { seen: false, hasMatches: false, hasMe: false, usedBefore: false });
+  assert.deepEqual(st, { seen: false, welcomed: false, hasMatches: false, hasMe: false, usedBefore: false });
   assert.equal(Tour.decide(st), 'tour');
 });
 
@@ -81,7 +81,7 @@ test('markSeen/isSeen: vlag in Config.LS_TOUR; daarna nooit meer automatisch', (
 
 test('opslag die gooit (privémodus) → geen crash, gedrag als leeg toestel', () => {
   const bad = { getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('QuotaExceeded'); } };
-  assert.deepEqual(Tour.readLocal(bad, Config), { seen: false, hasMatches: false, hasMe: false, usedBefore: false });
+  assert.deepEqual(Tour.readLocal(bad, Config), { seen: false, welcomed: false, hasMatches: false, hasMe: false, usedBefore: false });
   assert.doesNotThrow(() => Tour.markSeen(bad));
   assert.equal(Tour.isSeen(bad), false);
   assert.equal(Tour.readLocal(null, Config).seen, false);
@@ -106,4 +106,32 @@ test('slides: zonder naam/spelers → "Welkom" en voorbeeldnamen', () => {
     assert.ok(s.title && s.text, `kaart ${s.id} heeft titel en tekst`);
     assert.ok(!s.bullets || s.bullets.length <= 3, `kaart ${s.id}: max 3 punten`);
   });
+});
+
+test('decideWelcome: alleen na het openen van een teamlink', () => {
+  assert.equal(Tour.decideWelcome({}), false);
+  assert.equal(Tour.decideWelcome(), false);
+  assert.equal(Tour.decideWelcome({ viaLink: false }), false);
+  assert.equal(Tour.decideWelcome({ viaLink: true }), true);
+});
+
+test('decideWelcome: één keer per toestel en nooit tijdens live', () => {
+  assert.equal(Tour.decideWelcome({ viaLink: true, welcomed: true }), false);
+  assert.equal(Tour.decideWelcome({ viaLink: true, liveRunning: true }), false);
+});
+
+test('decideWelcome: nieuwe trainer wel, bestaande trainer die de link opnieuw opent niet', () => {
+  // nieuw toestel / alleen eens de kale app geopend, nog geen naam → welkom
+  assert.equal(Tour.decideWelcome({ viaLink: true, usedBefore: true }), true);
+  assert.equal(Tour.decideWelcome({ viaLink: true, hasMatches: true }), true);
+  // naam gezet maar toestel verder leeg (bv. alleen "Wie ben jij?" ingevuld) → welkom
+  assert.equal(Tour.decideWelcome({ viaLink: true, hasMe: true }), true);
+  // naam gezet én al in gebruik → geen welkom
+  assert.equal(Tour.decideWelcome({ viaLink: true, hasMe: true, hasMatches: true }), false);
+  assert.equal(Tour.decideWelcome({ viaLink: true, hasMe: true, usedBefore: true }), false);
+});
+
+test('readLocal: welkomstronde gehad', () => {
+  assert.equal(Tour.readLocal(fakeStorage(), Config).welcomed, false);
+  assert.equal(Tour.readLocal(fakeStorage({ jo10_welkom_v1: '123' }), Config).welcomed, true);
 });
