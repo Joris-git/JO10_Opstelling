@@ -209,6 +209,29 @@
             ".validate": "newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 200)"
           }
         },
+        "log": {
+          "$id": {
+            ".validate": "$id.matches(/^[a-z0-9]{8,24}$/) && newData.hasChildren(['t', 'kind', 'what'])",
+            "t": {
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 86400000"
+            },
+            "by": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            },
+            "kind": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+            },
+            "what": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 300"
+            },
+            "mid": {
+              ".validate": "newData.isNumber() || (newData.isString() && newData.val().length <= 40)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
         "$other": {
           ".validate": false
         }

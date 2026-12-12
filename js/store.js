@@ -449,6 +449,97 @@
     return out;
   }
 
+
+  // ── wijzigingslog: beschrijvingen (puur) ──────────────────────────────────
+  // Eén regel per wijziging: { kind, what, mid? }. kind: 'nieuw'|'opstelling'|'uitslag'|'notitie'|'verwijderd'|'terug'|
+  // 'speler'|'trainer'|'instelling'. what = korte Nederlandse zin (≤ 300 tekens).
+  const LOG_DAYS = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+  const LOG_MONTHS = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  const LOG_POS = { K: 'keeper', V: 'verdediger', M: 'middenveld', S: 'spits' };
+  function logDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!m) return '';
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return `${LOG_DAYS[d.getUTCDay()]} ${+m[3]} ${LOG_MONTHS[+m[2] - 1]}`;
+  }
+  function logMatchName(m) {
+    const d = logDate(m.datum);
+    return `${(m.tegenstander || '').trim() || 'onbekende tegenstander'}${d ? ` (${d})` : ''}`;
+  }
+  function cut(str, n) { str = String(str); return str.length > n ? str.slice(0, n - 1) + '…' : str; }
+  function listTxt(a) { return a.length <= 1 ? (a[0] || '') : `${a.slice(0, -1).join(', ')} en ${a[a.length - 1]}`; }
+  function periodSig(m) {
+    return JSON.stringify(m.periodes.map(p => {
+      const pos = {}; Object.keys(p.posities).sort().forEach(n => { pos[n] = p.posities[n]; });
+      return [pos, p.wissels.slice().sort()];
+    }));
+  }
+  // prev = vorige versie (of null = nieuw), next = nieuwe versie (of null = verwijderd)
+  function describeMatchChange(prevRaw, nextRaw) {
+    const p = prevRaw ? normalizeMatch(prevRaw) : null;
+    const n = nextRaw ? normalizeMatch(nextRaw) : null;
+    if (!p && !n) return [];
+    if (!n) return [{ kind: 'verwijderd', mid: p.id, what: `Wedstrijd tegen ${logMatchName(p)} verwijderd` }];
+    const name = logMatchName(n);
+    if (!p) {
+      const parts = [];
+      if (n.aanwezig && n.aanwezig.length) parts.push(`${n.aanwezig.length} spelers`);
+      if (n.aanvoerder) parts.push(`aanvoerder ${n.aanvoerder}`);
+      return [{ kind: 'nieuw', mid: n.id, what: cut(`Opstelling gemaakt tegen ${name}${parts.length ? `: ${parts.join(', ')}` : ''}`, 300) }];
+    }
+    const out = [];
+    const d = [];
+    if ((p.tegenstander || '').trim() !== (n.tegenstander || '').trim() && p.tegenstander) d.push(`tegenstander was ${p.tegenstander.trim()}`);
+    if (p.datum !== n.datum && p.datum) d.push(`datum was ${logDate(p.datum) || p.datum}`);
+    if (p.thuisUit !== n.thuisUit) d.push(n.thuisUit === 'uit' ? 'nu een uitwedstrijd' : 'nu een thuiswedstrijd');
+    const pa = p.aanwezig || [], na = n.aanwezig || [];
+    const weg = pa.filter(x => !na.includes(x)), bij = na.filter(x => !pa.includes(x));
+    if (weg.length) d.push(`${listTxt(weg)} afwezig`);
+    if (bij.length) d.push(`${listTxt(bij)} erbij`);
+    if (JSON.stringify(p.keepers || []) !== JSON.stringify(n.keepers || []) && (n.keepers || []).length) d.push(`keepers ${(n.keepers || []).join(', ')}`);
+    if ((p.formatie || null) !== (n.formatie || null) && n.formatie) d.push(`formatie ${n.formatie}`);
+    if ((p.aanvoerder || '') !== (n.aanvoerder || '')) d.push(n.aanvoerder ? `aanvoerder ${n.aanvoerder}` : 'aanvoerder volgens rooster');
+    const posChanged = periodSig(p) !== periodSig(n);
+    if (posChanged && !d.length) d.push('posities gewijzigd');
+    else if (posChanged && !weg.length && !bij.length && !(n.keepers || []).length) d.push('posities gewijzigd');
+    if (d.length) out.push({ kind: 'opstelling', mid: n.id, what: cut(`Opstelling tegen ${name} aangepast: ${d.join(', ')}`, 300) });
+    if (scoreSig(p) !== scoreSig(n)) {
+      out.push({ kind: 'uitslag', mid: n.id, what: n.score ? `Stand tegen ${name}: ${n.score.home}-${n.score.away}` : `Uitslag tegen ${name} gewist` });
+    }
+    if ((p.notitie || '') !== (n.notitie || '')) out.push({ kind: 'notitie', mid: n.id, what: `Notitie bij ${name} ${n.notitie ? 'aangepast' : 'verwijderd'}` });
+    return out;
+  }
+  function describeSquadChange(prevRaw, nextRaw) {
+    const p = normalizeSquad(prevRaw || {}), n = normalizeSquad(nextRaw || {});
+    const out = [];
+    const byName = list => { const m = {}; list.forEach(x => { m[String(x.name).toLowerCase()] = x; }); return m; };
+    const P = byName(p.players), N = byName(n.players);
+    const added = n.players.filter(x => !P[x.name.toLowerCase()]), removed = p.players.filter(x => !N[x.name.toLowerCase()]);
+    // Eén weg en één erbij in dezelfde opslag = naam gewijzigd
+    if (added.length === 1 && removed.length === 1) out.push({ kind: 'speler', what: `Naam gewijzigd: ${removed[0].name} → ${added[0].name}` });
+    else {
+      added.forEach(x => out.push({ kind: 'speler', what: `Speler toegevoegd: ${x.name}` }));
+      removed.forEach(x => out.push({ kind: 'speler', what: `Speler verwijderd: ${x.name}` }));
+    }
+    n.players.forEach(x => {
+      const o = P[x.name.toLowerCase()]; if (!o) return;
+      if ((o.active !== false) !== (x.active !== false)) out.push({ kind: 'speler', what: `${x.name} ${x.active !== false ? 'weer actief' : 'op inactief gezet'}` });
+      const oa = (o.avoid || []).slice().sort().join(), na = (x.avoid || []).slice().sort().join();
+      if (oa !== na) out.push({ kind: 'speler', what: (x.avoid || []).length ? `${x.name} liever niet: ${['K', 'V', 'M', 'S'].filter(c => (x.avoid || []).includes(c)).map(c => LOG_POS[c]).join(', ')}` : `${x.name}: geen “liever niet”-posities meer` });
+    });
+    const PT = byName(normalizeTrainers(p.trainers)), NT = byName(normalizeTrainers(n.trainers));
+    const role = r => (r === 'hoofdtrainer' ? 'hoofdtrainer' : 'trainer');
+    normalizeTrainers(n.trainers).forEach(t => {
+      const o = PT[t.name.toLowerCase()];
+      if (!o) out.push({ kind: 'trainer', what: `Trainer toegevoegd: ${t.name} (${role(t.role)})` });
+      else if (role(o.role) !== role(t.role)) out.push({ kind: 'trainer', what: `${t.name} is nu ${role(t.role)}` });
+    });
+    normalizeTrainers(p.trainers).forEach(t => { if (!NT[t.name.toLowerCase()]) out.push({ kind: 'trainer', what: `Trainer verwijderd: ${t.name}` }); });
+    const ps = p.settings || {}, ns = n.settings || {};
+    if (ps.periods !== ns.periods || ps.minutes !== ns.minutes) out.push({ kind: 'instelling', what: `Wedstrijdduur: ${ns.periods} periodes, ${ns.minutes} min` });
+    return out.slice(0, 12).map(e => Object.assign(e, { what: cut(e.what, 300) }));
+  }
+
   // Pure merge: pas lokale ops toe op een (remote) array. Records die we niet kennen blijven staan.
   function applyOps(current, ops, localByKey) {
     const arr = toArray(current).slice();
@@ -787,6 +878,7 @@
       }
       resolveKeyWaiters('ok');
       handleRemoteSquad(val);
+      flushLog();
       if (S.buffered) { const b = S.buffered; S.buffered = null; handleRemote(b.val); }
       settleStatus();
       return;
@@ -874,6 +966,7 @@
         if (S.connected) {
           flush();
           if (S.meta.squadDirty) pushSquad();
+          flushLog();
         }
       };
       refs.handlers.matches = snap => { if (S.refs === refs) handleRemote(snap ? snap.val() : null); };
@@ -964,7 +1057,7 @@
     writeKey(S.key);
     Object.assign(S, {
       locked: null, teamOk: false, gotMeta: false, gotRemote: false, gotRemoteSquad: false, matchesDenied: false,
-      squadDenied: false, connected: false, syncError: null, buffered: null, backoffMs: 0,
+      squadDenied: false, connected: false, syncError: null, buffered: null, backoffMs: 0, logDenied: false, logBusy: false,
     });
     unblock();
     startSync();
@@ -1118,6 +1211,8 @@
       S.migrating = false;
       switchKey(key);
       S.teamOk = true;   // net zelf geschreven en teruggelezen
+      try { addLog([{ kind: 'beveiliging', what: 'Beveiliging aangezet: gegevens verhuisd naar de teamlink' }]); } catch (e) { /* */ }
+      flushLog();
       // 6. Marker op de oude plek, zodat andere toestellen weten dat ze de teamlink nodig hebben
       let markerOk = true;
       try { await timed(refs.db.ref(C.FB_MOVED || 'jo10_meta/moved').set(true), migrateTimeoutMs(), 'Marker zetten'); }
@@ -1159,6 +1254,7 @@
     m.updatedAt = now();
     const key0 = keyOf(m);
     const isNew = !S.raw.some(r => keyOf(r) === key0) && !S.meta.pending[key0];
+    const before = S.raw.find(r => keyOf(r) === key0) || S.meta.pending[key0] || null;
     // Wie: trainer van dit toestel. Zonder naam updatedBy expliciet leegmaken (null), anders blijft via de
     // merge de naam van de vorige trainer staan terwijl updatedAt nieuwer is.
     const me = getMe();
@@ -1179,6 +1275,12 @@
     persistMatches();
     persistMeta();
     const result = normalizeMatch(idx >= 0 ? S.raw[idx] : clean);
+    try {
+      const after = idx >= 0 ? S.raw[idx] : clean;
+      const items = S.logRestore === key ? [{ kind: 'terug', mid: result.id, what: `Wedstrijd tegen ${logMatchName(result)} teruggezet uit de prullenbak` }]
+        : describeMatchChange(before ? clone(before) : null, after);
+      addLog(items, { prev: before ? clone(before) : null, next: clone(after) });
+    } catch (e) { /* logboek mag opslaan nooit tegenhouden */ }
     if (!canFlush()) { settleStatus(); return Promise.resolve(result); }
     return withTimeout(flush(), flushTimeoutMs()).then(() => result);
   }
@@ -1189,6 +1291,7 @@
     const removed = S.raw.filter(r => keyOf(r) === key);
     if (!removed.length && S.meta.pending[key]) removed.push(S.meta.pending[key]);
     addToTrash(removed, 'deleted');
+    try { if (removed.length) addLog(describeMatchChange(removed[0], null)); } catch (e) { /* */ }
     S.raw = S.raw.filter(r => keyOf(r) !== key);
     delete S.meta.pending[key];
     delete S.meta.quarantine[key];
@@ -1211,7 +1314,10 @@
     if (!entry) return Promise.reject(new Error('Wedstrijd niet gevonden in de prullenbak'));
     const k = keyOf(entry.match);
     delete S.meta.ops[k];                     // een openstaande 'del' mag het terugzetten niet tegenhouden
-    return saveMatch(entry.match).then(m => {
+    S.logRestore = k;
+    const p = saveMatch(entry.match);
+    S.logRestore = null;
+    return p.then(m => {
       writeJSON(LS_TRASH, readTrash().filter(e => keyOf(e.match) !== k));
       return m;
     });
@@ -1222,6 +1328,8 @@
   }
 
   function saveSquad(squad) {
+    const prevSquad = S.squad || normalizeSquad(cfg().DEFAULT_SQUAD);
+    try { addLog(describeSquadChange(prevSquad, squad)); } catch (e) { /* logboek mag opslaan nooit tegenhouden */ }
     S.squad = normalizeSquad(Object.assign({}, clone(squad) || {}, { updatedAt: now() }));
     writeJSON(cfg().LS_SQUAD || 'jo10_squad_v2', S.squad);
     if (!S.squadDenied) { S.meta.squadDirty = true; persistMeta(); }
@@ -1264,9 +1372,148 @@
     if (S.gotRemoteSquad || S.squadDenied) return saveSquad(merged).then(getSquad);
     S.meta.pendingTrainers = normalizeTrainers((S.meta.pendingTrainers || []).concat([tr]));
     persistMeta();
+    try { addLog([{ kind: 'trainer', what: `Trainer toegevoegd: ${tr.name} (${tr.role === 'hoofdtrainer' ? 'hoofdtrainer' : 'trainer'})` }]); } catch (e) { /* */ }
     S.squad = normalizeSquad(merged);
     writeJSON(cfg().LS_SQUAD || 'jo10_squad_v2', S.squad);
     return Promise.resolve(getSquad());
+  }
+
+
+  // ── wijzigingslog (Firebase t/{sleutel}/log/{id}) ─────────────────────────
+  // Elk toestel schrijft zijn eigen wijzigingen: { t, by, kind, what, mid? }. Eerst lokaal in de wachtrij
+  // (localStorage jo10_log_v1), dan per regel set() — idempotent, dus opnieuw versturen kan geen kwaad.
+  // Snel na elkaar (zelfde soort, wedstrijd en trainer) = één regel die bijgewerkt wordt (zelfde id); bij de opstelling
+  // vergeleken met de versie van vóór de eerste wijziging, zodat alle aanpassingen erin blijven staan.
+  // Weigeren de regels het pad (nieuwe regels nog niet gepubliceerd), dan blijven de regels lokaal staan; de sync van
+  // wedstrijden en selectie merkt daar niets van.
+  const LOG_MAX = 300;
+  const LOG_WINDOW = { opstelling: 15 * 60000, uitslag: 4 * 3600000, notitie: 15 * 60000, instelling: 5 * 60000 };
+  function lsLogName() { return cfg().LS_LOG || 'jo10_log_v1'; }
+  function readLog() {
+    const L = readJSON(lsLogName(), null);
+    return {
+      pending: isObj(L && L.pending) ? L.pending : {},
+      last: isObj(L && L.last) ? L.last : {},
+      cache: toArray(L && L.cache).filter(isObj),
+    };
+  }
+  function writeLog(L) { writeJSON(lsLogName(), L); }
+  function logId(t) {
+    const A = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    let r = '';
+    for (let i = 0; i < 5; i++) r += A[Math.floor(Math.random() * A.length)];
+    return Math.max(0, Math.floor(t)).toString(36).padStart(9, '0') + r;
+  }
+  function normLogEntry(e, id) {
+    if (!isObj(e)) return null;
+    const t = toNum(e.t);
+    const what = typeof e.what === 'string' ? e.what.slice(0, 300) : '';
+    if (!t || !what) return null;
+    const out = { id: String(id || e.id || ''), t, by: typeof e.by === 'string' ? e.by.slice(0, 40) : '', kind: String(e.kind || '').slice(0, 20), what };
+    if (e.mid !== undefined && e.mid !== null && e.mid !== '') out.mid = toNum(e.mid) ?? String(e.mid).slice(0, 40);
+    if (e.pending) out.pending = true;
+    return out;
+  }
+  // items: [{ kind, what, mid? }]; base: vorige versie (voor het samenvoegen van opstellingswijzigingen)
+  function addLog(items, ctx) {
+    if (!items || !items.length) return;
+    ctx = ctx || {};
+    const L = readLog();
+    const t = now(); const by = getMe();
+    items.forEach(it => {
+      const k = `${it.kind}|${it.mid != null ? it.mid : ''}`;
+      const last = L.last[k];
+      const win = LOG_WINDOW[it.kind] || 0;
+      let entry = Object.assign({ t, by, kind: it.kind, what: it.what }, it.mid != null ? { mid: it.mid } : {});
+      let id;
+      if (last && win && last.by === by && t - last.t < win && (last.scope || '') === (S.key || '')) {
+        id = last.id;
+        if (it.kind === 'opstelling' && last.base && ctx.next) {
+          const again = describeMatchChange(last.base, ctx.next).find(x => x.kind === 'opstelling');
+          if (!again) { delete L.pending[id]; L.pending[id] = { del: true, scope: S.key || '' }; delete L.last[k]; return; }   // terug naar het origineel
+          entry.what = again.what;
+        }
+        L.last[k] = Object.assign({}, last, { t });
+      } else {
+        id = logId(t);
+        L.last[k] = { id, t, by, scope: S.key || '' };
+        if (it.kind === 'opstelling' && ctx.prev) L.last[k].base = clone(ctx.prev);
+      }
+      L.pending[id] = Object.assign(entry, { scope: S.key || '' });
+    });
+    // "last" klein houden: alleen recente regels
+    Object.keys(L.last).forEach(k => { if (t - (L.last[k].t || 0) > 5 * 3600000) delete L.last[k]; });
+    writeLog(L);
+    flushLog();
+  }
+  function logRef(id) {
+    const C = cfg();
+    const paths = typeof C.fbPaths === 'function' ? C.fbPaths(S.key) : {};
+    if (!S.refs || !paths.log) return null;
+    return S.refs.db.ref(id ? `${paths.log}/${id}` : paths.log);
+  }
+  function canFlushLog() {
+    return !!(S.refs && S.connected && S.key && S.teamOk && !S.locked && !S.migrating && !S.logDenied);
+  }
+  function flushLog() {
+    if (!canFlushLog() || S.logBusy) return Promise.resolve();
+    const L = readLog();
+    const ids = Object.keys(L.pending).filter(id => (L.pending[id].scope || '') === '' || L.pending[id].scope === S.key);
+    if (!ids.length) return Promise.resolve();
+    S.logBusy = true;
+    const refs = S.refs;
+    return Promise.all(ids.map(id => {
+      const e = L.pending[id];
+      const sent = JSON.stringify(e);
+      const ref = logRef(id);
+      let p;
+      try {
+        p = e.del ? ref.set(null) : ref.set({ t: e.t, by: e.by || '', kind: e.kind, what: e.what, ...(e.mid != null ? { mid: e.mid } : {}) });
+      } catch (err) { p = Promise.reject(err); }
+      return Promise.resolve(p).then(() => {
+        const L2 = readLog();
+        if (L2.pending[id] && JSON.stringify(L2.pending[id]) === sent) {
+          delete L2.pending[id];
+          if (!e.del) { L2.cache = L2.cache.filter(x => x.id !== id); L2.cache.push(normLogEntry(e, id)); L2.cache = L2.cache.slice(-LOG_MAX); }
+          else L2.cache = L2.cache.filter(x => x.id !== id);
+          writeLog(L2);
+        }
+      }, err => { if (isPermissionError(err)) S.logDenied = true; });
+    })).then(() => {
+      S.logBusy = false;
+      if (refs === S.refs && !S.logDenied && Object.keys(readLog().pending).some(id => !ids.includes(id))) flushLog();
+    });
+  }
+  // Laatste regels van het logboek, nieuwste eerst. → { entries, source: 'server'|'local', denied, keyless }
+  function getLog(opts) {
+    const limit = Math.max(1, Math.min(LOG_MAX, toNum(opts && opts.limit) || LOG_MAX));
+    const local = () => {
+      const L = readLog();
+      const pend = Object.keys(L.pending).filter(id => !L.pending[id].del).map(id => normLogEntry(Object.assign({}, L.pending[id], { pending: true }), id));
+      const dels = new Set(Object.keys(L.pending).filter(id => L.pending[id].del));
+      const ids = new Set(pend.map(e => e && e.id));
+      return L.cache.map(e => normLogEntry(e)).filter(e => e && !ids.has(e.id) && !dels.has(e.id)).concat(pend.filter(Boolean));
+    };
+    const done = (list, source) => ({
+      entries: list.sort((a, b) => b.t - a.t || (a.id < b.id ? 1 : -1)).slice(0, limit),
+      source, denied: !!S.logDenied, keyless: !S.key,
+    });
+    if (!canFlushLog()) return Promise.resolve(done(local(), 'local'));
+    const ref = logRef();
+    let q = ref;
+    try { if (typeof ref.orderByKey === 'function') q = ref.orderByKey().limitToLast(limit); } catch (e) { q = ref; }
+    const read = typeof q.once === 'function' ? q.once('value') : q.get();
+    return timed(Promise.resolve(read), 8000, 'logboek').then(snap => {
+      const val = snap && typeof snap.val === 'function' ? snap.val() : null;
+      const list = isObj(val) ? Object.keys(val).map(id => normLogEntry(val[id], id)).filter(Boolean) : [];
+      const L = readLog();
+      L.cache = list.slice().sort((a, b) => a.t - b.t).slice(-LOG_MAX);
+      writeLog(L);
+      return done(local(), 'server');
+    }, err => {
+      if (isPermissionError(err) || (err && err.cause && isPermissionError(err.cause))) S.logDenied = true;
+      return done(local(), 'local');
+    });
   }
 
   function getDraft() { const d = readJSON(cfg().LS_DRAFT || 'jo10_draft_v2', null); return isObj(d) ? d : null; }
@@ -1292,8 +1539,10 @@
     getMe, setMe, addTrainer, normalizeTrainers, mergeTrainers, lineupSig, diffByOthers,
     // beveiliging
     getKey, needsKey, lockReason, useKey, parseKey, newTeamKey, canEnableSecurity, enableSecurity, checkTeamData,
+    // wijzigingslog
+    getLog, describeMatchChange, describeSquadChange,
     // intern / tests
-    _setEnv, _reset, _applyOps: applyOps, _flush: flush, _state: () => S, _findBadKey: findBadKey, _fbNorm: fbNorm, LS_META, LS_TRASH,
+    _setEnv, _reset, _applyOps: applyOps, _flush: flush, _state: () => S, _flushLog: flushLog, _findBadKey: findBadKey, _fbNorm: fbNorm, LS_META, LS_TRASH,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Store;
