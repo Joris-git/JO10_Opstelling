@@ -25,6 +25,16 @@
     return 'tour';
   }
 
+  // Welkomstronde voor wie via de teamlink (#k=…) binnenkomt: welkom, naam, hoe het werkt. Puur.
+  // Alleen na een teamlink, één keer per toestel, nooit over een lopende live-wedstrijd heen, en niet voor een
+  // trainer die dit toestel al gebruikte (naam gezet én wedstrijden/eerder geopend) en alleen de link opnieuw opent.
+  function decideWelcome(st) {
+    st = st || {};
+    if (!st.viaLink || st.welcomed || st.liveRunning) return false;
+    if (st.hasMe && (st.hasMatches || st.usedBefore)) return false;
+    return true;
+  }
+
   function sGet(storage, k) { try { return storage ? storage.getItem(k) : null; } catch (e) { return null; } }
   function sSet(storage, k, v) { try { if (storage) storage.setItem(k, v); } catch (e) { /* privémodus / vol */ } }
   function defaultStorage() { try { return root.localStorage || null; } catch (e) { return null; } }
@@ -43,6 +53,7 @@
     const me = sGet(storage, k('LS_ME', 'jo10_me_v2'));
     return {
       seen: !!sGet(storage, k('LS_TOUR', KEY_FALLBACK)),
+      welcomed: !!sGet(storage, k('LS_WELCOME', 'jo10_welkom_v1')),
       hasMatches,
       hasMe: !!(me && String(me).trim()),
       // v2 al eens geopend (laatste scherm / concept bewaard)
@@ -381,7 +392,7 @@
   }
 
   JO10.Tour = {
-    decide, readLocal, isSeen, markSeen, slides,
+    decide, decideWelcome, readLocal, isSeen, markSeen, slides,
     open, close,
     isOpen: () => !!T,
     get index() { return T ? T.idx : -1; },

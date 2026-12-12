@@ -1403,24 +1403,32 @@
       onClose: () => { if (!me()) sessionSet('jo10_me_later', '1'); },
     });
   }
-  async function pickMe(raw) {
+  // Naam van dit toestel vastleggen (+ trainer toevoegen als die nog niet in de lijst staat). Geeft de naam of null.
+  async function setMyName(raw, opts) {
+    opts = opts || {};
     const n = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
-    if (!n) { toast('Vul je naam in.', 'warn'); const i = $('#in-me'); if (i) i.focus(); return; }
+    const input = () => $(opts.inputSel || '#in-me');
+    if (!n) { toast('Vul je naam in.', 'warn'); const i = input(); if (i) i.focus(); return null; }
     const err = nameError(n);
-    if (err) { toast(err, 'warn'); return; }
+    if (err) { toast(err, 'warn'); return null; }
     const existing = trainerList().find(t => nameKey(t.name) === nameKey(n));
     const name = existing ? existing.name : n;
     const e2 = St.run('setMe', [name], () => { lsSet(C().LS_ME || FALLBACK_CFG.LS_ME, name); return null; });
-    if (e2) { toast(String(e2), 'warn'); return; }
-    closeSheet(true);
+    if (e2) { toast(String(e2), 'warn'); return null; }
+    if (opts.before) opts.before();
     if (!existing) {
-      const role = trainerList().length ? 'trainer' : 'hoofdtrainer';
+      const role = opts.role || (trainerList().length ? 'trainer' : 'hoofdtrainer');
       const f = modFn('Store', 'addTrainer');
       try {
         if (f) await f({ name, role });
         else await St.saveSquad(Object.assign(clone(St.getSquad()), { trainers: trainerList().concat([{ name, role }]) }));
       } catch (e) { reportError(e, errMsg(e, 'Trainer toevoegen mislukt.')); }
     }
+    return name;
+  }
+  async function pickMe(raw) {
+    const name = await setMyName(raw, { before: () => closeSheet(true) });
+    if (!name) return;
     toast(`Hoi ${name}! 👋 Wat je opslaat, staat nu op jouw naam.`, 'success', { ms: 3200 });
     rerender();
   }
@@ -1439,6 +1447,118 @@
       else setTimeout(tryAsk, 250);
     };
     setTimeout(tryAsk, 300);
+  }
+
+  // ── Welkomstronde na de teamlink ───────────────────────────────────
+  // Wie via de teamlink binnenkomt (een nieuwe trainer), krijgt drie korte stappen: welkom → wie ben jij? → zo werkt het.
+  // Wanneer: JO10.Tour.decideWelcome (puur, getest). Vervangt dan de automatische rondleiding en "Wie ben jij?".
+  const WELCOME_KEY = () => C().LS_WELCOME || 'jo10_welkom_v1';
+  const WK_STEPS = 3;
+  function wantWelcome() {
+    const T = tourMod(); if (!T || typeof T.decideWelcome !== 'function') return false;
+    return T.decideWelcome(Object.assign({}, S.tourLocal || {}, {
+      viaLink: true, welcomed: !!lsGet(WELCOME_KEY()), liveRunning: liveRunningId() != null,
+    }));
+  }
+  // Na een geslaagde teamlink: nu tonen, of zodra de app klaar is met opstarten.
+  function welcomeAfterKey() {
+    if (S.ready) openWelcome(); else S.welcomeReady = true;
+  }
+  // Teamlink werkte niet: dan alsnog wat een nieuw toestel anders zou krijgen.
+  function introFallback() {
+    if (needsKey() || tourIsOpen() || sheetState) return;
+    if (S.tourWhat === 'tour') openTour({ auto: true }); else scheduleAskMe();
+  }
+  function wkDots(step) {
+    return `<div class="wk-dots" aria-hidden="true">${Array.from({ length: WK_STEPS }, (_, i) => `<span${i + 1 === step ? ' class="is-on"' : ''}></span>`).join('')}</div>`;
+  }
+  const wkSig = () => JSON.stringify([trainerList().map(t => [t.name, t.role]), tourNext()]);
+  const WK_TITLE = { 1: '👋 Welkom!', 2: '🙋 Wie ben jij?', 3: '💡 Zo werkt het' };
+  function wkBody(step) {
+    const teamName = C().CALENDAR_TEAM || TEAM();
+    const appName = C().APP_NAME || 'Wisselwijs';
+    const sr = `<p class="sr-only">Stap ${step} van ${WK_STEPS}</p>`;
+    if (step === 1) {
+      const tl = trainerList();
+      const nx = tourNext();
+      return `${wkDots(step)}${sr}
+        <p class="wk-lead">Je bent uitgenodigd om samen <b>${esc(teamName)}</b> te coachen.</p>
+        <p class="sheet__msg">Met ${esc(appName)} maak je in een paar tikken een eerlijk wisselschema, begeleid je de wedstrijd live langs de lijn en houd je het seizoen bij.</p>
+        ${tl.length ? `<div class="wk-box"><p class="wk-box__label">Al aan boord</p><ul class="wk-people">${tl.map(t => `<li><span class="prow__avatar" aria-hidden="true">${esc(t.name.slice(0, 1).toUpperCase())}</span><span><b>${esc(t.name)}</b> <small>${esc(ROLE_LABEL(t.role))}</small></span></li>`).join('')}</ul></div>` : ''}
+        ${nx ? `<div class="wk-box"><p class="wk-box__label">Eerstvolgende wedstrijd${nx.chip ? ` · ${esc(nx.chip)}` : ''}</p><p class="wk-next"><b>${nx.thuisUit === 'uit' ? '✈️' : '🏠'} ${esc(nx.tegenstander)}</b><small>${esc(nx.when)}</small></p></div>` : ''}
+        <div class="wk-actions"><button type="button" class="btn btn--primary btn--block" data-act="wk-step" data-step="2" autofocus>Verder</button></div>`;
+    }
+    if (step === 2) {
+      const tl = trainerList(); const cur = me();
+      const known = tl.some(t => isMe(t.name));
+      return `${wkDots(step)}${sr}
+        <p class="sheet__msg">Kies je naam of typ hem in. Dan zien de andere trainers wie een opstelling heeft gemaakt of aangepast.</p>
+        ${tl.length ? `<div class="opt-list">${tl.map(t => `<button type="button" class="opt${isMe(t.name) ? ' is-current' : ''}" data-act="wk-me" data-name="${esc(t.name)}">
+            <span class="prow__avatar" aria-hidden="true">${esc(t.name.slice(0, 1).toUpperCase())}</span>
+            <span class="opt__text"><b>${esc(t.name)}</b><small>${esc(ROLE_LABEL(t.role))}</small></span>${isMe(t.name) ? '<span class="opt__check" aria-hidden="true">✓</span>' : ''}</button>`).join('')}</div>
+          <p class="field__label me-or">Ben je nieuw? Typ je naam:</p>` : ''}
+        <form data-form="wk-me" class="add-row" autocomplete="off">
+          <label class="sr-only" for="in-wk-me">Je naam</label>
+          <input class="input" id="in-wk-me" name="name" value="${esc(known ? '' : cur)}" placeholder="Je naam, bijv. Mark" autocapitalize="words" enterkeyhint="done" maxlength="40"${tl.length ? '' : ' autofocus'}>
+          <button type="submit" class="btn btn--primary">Dat ben ik</button></form>
+        <div class="wk-actions wk-actions--row">
+          <button type="button" class="btn btn--ghost" data-act="wk-step" data-step="1">Terug</button>
+          <button type="button" class="btn btn--ghost" data-act="wk-step" data-step="3">${cur ? 'Verder' : 'Later'}</button></div>`;
+    }
+    const name = me();
+    const items = [
+      ['🏠', 'Start', 'De volgende wedstrijd, of de opstelling al klaar is en wie er aanvoerder is.'],
+      ['📋', 'Wedstrijd', 'Vink aan wie er is en kies de keepers: de app maakt een eerlijk wisselschema. Tik twee spelers aan om ze te ruilen.'],
+      ['⏱️', 'Live', 'Klok, wissels per periode en de stand langs de lijn. Per ongeluk gestart? Onderaan kun je opnieuw beginnen of stoppen.'],
+      ['👥', 'Samen', 'Iedereen met de teamlink ziet hetzelfde. Wat je opslaat staat op jouw naam en je ziet het als een ander iets wijzigt.'],
+      ['🔒', 'De teamlink', 'Bewaar de link en deel hem alleen met trainers van het team. Zet je de app op je beginscherm (iPhone)? Plak de link daar één keer.'],
+    ];
+    return `${wkDots(step)}${sr}
+      ${name ? `<p class="wk-lead">Hoi ${esc(name)}! Zo werkt het in het kort:</p>` : '<p class="wk-lead">Zo werkt het in het kort:</p>'}
+      <ul class="wk-list">${items.map(([i, t, x]) => `<li><span class="wk-list__ic" aria-hidden="true">${i}</span><span><b>${esc(t)}</b>${esc(x)}</span></li>`).join('')}</ul>
+      <div class="wk-actions">
+        <button type="button" class="btn btn--primary btn--block" data-act="wk-done" autofocus>Aan de slag</button>
+        ${tourMod() ? '<button type="button" class="btn btn--secondary btn--block" data-act="wk-tour">❓ Bekijk de rondleiding</button>' : ''}
+        <button type="button" class="btn btn--ghost btn--block" data-act="wk-step" data-step="2">Terug</button></div>`;
+  }
+  function openWelcome() {
+    S.welcomeReady = false;
+    if (needsKey() || S.screen === 'live' || tourIsOpen()) return;
+    lsSet(WELCOME_KEY(), String(Date.now()));
+    // De rondleiding blijft te vinden onderaan Start en bij Team; niet ook nog automatisch of als hint.
+    const T = tourMod(); if (T) try { T.markSeen(); } catch (e) { /* */ }
+    if (S.tourHint) { S.tourHint = false; if (S.screen === 'start') renderStart(); }
+    S.welcomeStep = 1; S.wkSig = wkSig();
+    openSheet({
+      title: WK_TITLE[1], className: 'sheet--welkom', body: wkBody(1),
+      onClose: () => { S.welcomeStep = 0; if (!me()) sessionSet('jo10_me_later', '1'); },
+    });
+  }
+  function welcomeStep(step) {
+    if (!sheetState || !S.welcomeStep) return;
+    step = Math.max(1, Math.min(WK_STEPS, +step || 1));
+    S.welcomeStep = step; S.wkSig = wkSig();
+    const host = doc.getElementById('sheet-root');
+    const body = host && host.querySelector('.sheet__body'); const title = host && host.querySelector('#sheet-title');
+    if (!body) return;
+    if (title) title.textContent = WK_TITLE[step];
+    body.innerHTML = wkBody(step);
+    body.scrollTop = 0;
+    const f = body.querySelector('[autofocus]') || body.querySelector('button, input');
+    if (f) try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); }
+  }
+  async function welcomeMe(raw) {
+    const name = await setMyName(raw, { inputSel: '#in-wk-me', role: 'trainer' });
+    if (!name) return;
+    rerender();
+    welcomeStep(3);
+  }
+  function welcomeDone() {
+    const name = me();
+    closeSheet(true); S.welcomeStep = 0;
+    if (!name) sessionSet('jo10_me_later', '1');
+    toast(name ? `Welkom in het team, ${name}! ⚽` : 'Welkom in het team! ⚽', 'success', { ms: 3200 });
+    if (S.screen !== 'start') go('start');
   }
 
   // ── Rondleiding (js/tour.js) ───────────────────────────────────────
@@ -2899,7 +3019,9 @@
     renderLock();
     toast(r && r.state === 'timeout' ? 'Teamlink opgeslagen. De gegevens laden zodra er verbinding is.' : 'Teamlink opgeslagen op dit toestel 🔒', 'success', { ms: 3200 });
     rerender();
-    if (S.tourAfterKey) { S.tourAfterKey = false; openTour({ auto: true }); }   // rondleiding werd door het slotscherm onderbroken
+    S.welcomeWait = false;
+    if (wantWelcome()) { S.tourAfterKey = false; welcomeAfterKey(); }   // nieuwe trainer: welkomstronde
+    else if (S.tourAfterKey) { S.tourAfterKey = false; openTour({ auto: true }); }   // rondleiding werd door het slotscherm onderbroken
     else if (!me()) scheduleAskMe();
   }
   // Teamlink geopend (#k=…): sleutel overnemen en de hash meteen uit de adresbalk halen
@@ -2914,13 +3036,19 @@
   async function applyHashKey(k) {
     if (k === 'invalid') { toast('Deze teamlink is niet compleet. Vraag de trainer om hem opnieuw te sturen.', 'warn', { ms: 7000 }); return; }
     const f = modFn('Store', 'useKey'); if (!f) return;
-    if (teamKey() === k && !needsKey()) return;
+    if (teamKey() === k && !needsKey()) {   // deze link stond al op dit toestel
+      if (S.welcomeWait) { S.welcomeWait = false; welcomeAfterKey(); }
+      return;
+    }
     S.keyBusy = true;
     let r;
     try { r = await f(k); } catch (e) { r = { ok: false }; }
     S.keyBusy = false;
     if (r && r.ok) afterKey(r);
-    else { renderLock(); toast((r && r.error) || 'Deze teamlink werkt niet.', 'error', { ms: 8000 }); }
+    else {
+      renderLock(); toast((r && r.error) || 'Deze teamlink werkt niet.', 'error', { ms: 8000 });
+      if (S.welcomeWait) { S.welcomeWait = false; if (S.ready) introFallback(); }
+    }
   }
 
   // ── Prullenbak (lokaal vangnet van de Store) ──
@@ -3188,6 +3316,10 @@
     'home-new': () => homeNew(),
     'me-change': () => askWhoAmI(),
     'me-pick': ds => pickMe(ds.name),
+    'wk-step': ds => welcomeStep(ds.step),
+    'wk-me': ds => welcomeMe(ds.name),
+    'wk-done': () => welcomeDone(),
+    'wk-tour': () => { S.welcomeStep = 0; openTour({ auto: !me() }); },   // zonder naam daarna alsnog "Wie ben jij?"
     'edit-trainer': ds => openTrainerSheet(+ds.i),
     'tr-role': (ds, el) => setTrainerRole(ds.v, el),
     'tr-me': () => { const t = S.editTrainer; if (t) pickMe(t.name); },
@@ -3243,6 +3375,7 @@
     'add-player': f => addPlayer(f),
     'add-trainer': f => addTrainerForm(f),
     me: f => pickMe(f.elements.namedItem('name').value),
+    'wk-me': f => welcomeMe(f.elements.namedItem('name').value),
     player: () => savePlayerSheet(),
     'team-key': f => submitKey(f),
   };
@@ -3298,6 +3431,8 @@
   function onRemoteChange() {
     if (!S.ready) return;
     try {
+      // Welkomstronde open: trainers en volgende wedstrijd komen vaak pas net binnen → stap 1/2 bijwerken.
+      if ((S.welcomeStep === 1 || S.welcomeStep === 2) && !isTyping() && wkSig() !== S.wkSig) welcomeStep(S.welcomeStep);
       // Wat is er door een andere trainer gewijzigd? (eerste lading van een leeg toestel: niets melden)
       const prev = S.prevMatches; markSeen();
       const diffF = modFn('Store', 'diffByOthers');
@@ -3341,6 +3476,9 @@
     S.view = ui.view === 'tabel' ? 'tabel' : 'veld';
     S.liveMatchId = ui.liveMatchId != null ? ui.liveMatchId : null;
     const hashKey = takeHashKey();
+    S.tourLocal = tourLocal;
+    // Teamlink geopend door een nieuwe trainer → welkomstronde (na de sleutelcontrole) i.p.v. rondleiding/"Wie ben jij?"
+    S.welcomeWait = !!hashKey && hashKey !== 'invalid' && wantWelcome();
     showStatus('syncing');
     try {
       await Promise.race([St.init({ onChange: onRemoteChange }), new Promise(r => setTimeout(r, 2500))]);
@@ -3368,12 +3506,15 @@
     else if (sameSession && SCREENS.includes(ui.screen)) start = ui.screen;
     // Nieuw toestel → rondleiding (niet over een lopende live-wedstrijd); bestaande gebruiker → hint op Start.
     const tourWhat = tourLocal ? JO10.Tour.decide(Object.assign({}, tourLocal, { liveRunning: liveRunningId() != null })) : 'none';
+    S.tourWhat = tourWhat;
     S.tourHint = tourWhat === 'hint';
     S.screen = null;
     go(start);
     root.scrollTo(0, 0);
     renderLock();
     if (needsKey()) { /* eerst de teamlink; daarna pas "Wie ben jij?" (afterKey) */ }
+    else if (S.welcomeReady) openWelcome();
+    else if (S.welcomeWait) { /* teamlink wordt nog gecontroleerd; afterKey opent de welkomstronde */ }
     else if (tourWhat === 'tour') openTour({ auto: true });
     else scheduleAskMe();
     // Speelkalender op de achtergrond verversen (cache is al direct zichtbaar)
