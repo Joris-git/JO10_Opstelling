@@ -290,3 +290,29 @@ test('formationOf: formatie-veld, anders afgeleid; wisseldiff ongewijzigd bij 2-
   assert.deepEqual(d.swaps, [{ off: 'S1', on: 'W1', pos: 'M' }]);
   assert.deepEqual(d.moves, [{ name: 'M2', from: 'M', to: 'S' }]);
 });
+
+// ── Per ongeluk gestart: opnieuw beginnen / stoppen ──
+test('restart zet de klok terug naar periode 1, 0:00 (ook vanuit de samenvatting)', () => {
+  const L = require('../js/live.js');
+  const t = { periods: 4, periodMs: 750000 };
+  let s = L.startClock(L.newState(7, 1000), 1000);
+  s = L.nextPeriod(s, 200000, 4);
+  s = L.startClock(s, 210000);
+  const r = L.restart(s, 300000);
+  const c = L.computeClock(r, 400000, t);
+  assert.equal(r.matchId, 7);
+  assert.equal(c.phase, 'ready');
+  assert.equal(c.period, 0);
+  assert.equal(c.elapsedMs, 0);
+  const fin = Object.assign({}, s, { finished: true });
+  assert.equal(L.computeClock(L.restart(fin, 1), 2, t).phase, 'ready');
+});
+
+test('clearScorePatch wist score en doelpunten; hasScore herkent een stand', () => {
+  const L = require('../js/live.js');
+  const m = L.addGoal({ id: 3, score: null, goals: [] }, 'home', 2, 'Arno');
+  assert.equal(L.hasScore(m), true);
+  assert.deepEqual(L.clearScorePatch(m), { id: 3, score: null, goals: [] });
+  assert.equal(L.hasScore({ id: 3, score: { home: 0, away: 0 } }), false);
+  assert.equal(L.hasScore({ id: 3 }), false);
+});

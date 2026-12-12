@@ -168,6 +168,11 @@
     return Object.assign({}, s, { finished: false, updatedAt: now });
   }
 
+  /** Opnieuw beginnen (per ongeluk gestart): klok terug naar periode 1, 0:00, niet gestart. */
+  function restart(s, now) {
+    return newState(s && s.matchId, now);
+  }
+
   function markAlert(s, kind, now) {
     const alerts = Object.assign({}, s.alerts || {});
     alerts[kind] = s.period;
@@ -277,6 +282,12 @@
       goals: (Array.isArray(match.goals) ? match.goals : []).map(g => Object.assign({}, g)),
     };
   }
+
+  /** Score en doelpunten wissen (bij opnieuw beginnen of stoppen): de wedstrijd heeft dan weer geen uitslag. */
+  function clearScorePatch(match) {
+    return { id: match.id, score: null, goals: [] };
+  }
+  const hasScore = m => !!(m && ((Array.isArray(m.goals) && m.goals.length) || (m.score && ((Number(m.score.home) || 0) + (Number(m.score.away) || 0)) > 0)));
 
   /**
    * Remote wijziging verwerken terwijl live-modus open staat: opstelling e.d. van remote,
@@ -555,6 +566,7 @@
       parts.push(renderCaptain(c));
       parts.push(renderScore(c));
       parts.push(renderGoals());
+      parts.push(renderTools(c));
     } else {
       parts.push(renderClock(c));
       parts.push(renderCaptain(c));
@@ -568,6 +580,7 @@
       parts.push(
         '<div class="live-finish-wrap"><button type="button" class="live-btn live-btn-ghost live-btn-finish" data-act="finish">🏁 Wedstrijd afronden</button></div>'
       );
+      parts.push(renderTools(c));
     }
     ctx.mainEl.innerHTML = parts.join('');
     renderSheet(c);
@@ -628,6 +641,17 @@
       '<ul class="live-captain-tasks">' + tasks.map(t =>
         `<li><span class="live-captain-icon" aria-hidden="true">${esc(t.icon || '')}</span><span><b>${esc(t.titel || '')}</b> ${esc(t.tekst || '')}</span></li>`).join('') +
       '</ul></section>';
+  }
+
+  // Per ongeluk gestart? Opnieuw beginnen (klok op 0) of live stoppen zonder af te ronden.
+  function renderTools(c) {
+    const touched = c.phase === 'finished' || c.started || c.period > 0 || hasScore(ctx.match);
+    if (!touched) return '';
+    return '<div class="live-tools" role="group" aria-label="Per ongeluk gestart?">' +
+      '<span class="live-tools-label">Per ongeluk gestart?</span>' +
+      '<button type="button" class="live-btn live-btn-ghost live-btn-tool" data-act="restart">↺ Opnieuw beginnen</button>' +
+      '<button type="button" class="live-btn live-btn-ghost live-btn-tool live-btn-danger" data-act="stop">⏹ Live stoppen</button>' +
+      '</div>';
   }
 
   function renderBanner(c) {
@@ -817,10 +841,16 @@
     } else if (s.type === 'confirm') {
       inner = `<h2 class="live-sheet-title" id="live-sheet-t">${esc(s.title)}</h2>` +
         `<p class="live-sheet-text">${esc(s.text)}</p>` +
-        '<div class="live-actions">' +
-        '<button type="button" class="live-btn live-btn-secondary live-btn-xl" data-act="sheet-cancel">Annuleer</button>' +
-        `<button type="button" class="live-btn live-btn-primary live-btn-xl" data-act="confirm-ok">${esc(s.ok)}</button>` +
-        '</div>';
+        (s.alt
+          ? '<div class="live-actions live-actions-col">' +
+            `<button type="button" class="live-btn live-btn-primary live-btn-xl" data-act="confirm-ok">${esc(s.ok)}</button>` +
+            `<button type="button" class="live-btn live-btn-secondary live-btn-xl" data-act="confirm-alt">${esc(s.alt)}</button>` +
+            '<button type="button" class="live-btn live-btn-ghost" data-act="sheet-cancel">Annuleer</button>' +
+            '</div>'
+          : '<div class="live-actions">' +
+            '<button type="button" class="live-btn live-btn-secondary live-btn-xl" data-act="sheet-cancel">Annuleer</button>' +
+            `<button type="button" class="live-btn live-btn-primary live-btn-xl" data-act="confirm-ok">${esc(s.ok)}</button>` +
+            '</div>');
     }
     ctx.sheetEl.innerHTML =
       '<div class="live-sheet-backdrop" data-act="sheet-cancel"></div>' +
@@ -916,7 +946,41 @@
         ctx.sheet = null;
         if (s && s.action === 'next') doNext();
         else if (s && s.action === 'finish') doFinish();
+        else if (s && s.action === 'restart') doRestart(!!s.score);
+        else if (s && s.action === 'stop') doStop(!!s.score);
         else render();
+        return;
+      }
+      case 'confirm-alt': {       // tweede keuze: zelfde actie, maar de score blijft staan
+        const s = ctx.sheet;
+        ctx.sheet = null;
+        if (s && s.action === 'restart') doRestart(false);
+        else if (s && s.action === 'stop') doStop(false);
+        else render();
+        return;
+      }
+      case 'restart': {
+        const sc = hasScore(ctx.match);
+        openSheet({
+          type: 'confirm', action: 'restart', returnFocus: 'restart', score: sc,
+          title: 'Opnieuw beginnen?',
+          text: 'De klok gaat terug naar periode 1, 0:00. Je start daarna opnieuw met ▶ Start wedstrijd.' +
+            (sc ? ` De stand is nu ${scoreText(ctx.match)}.` : ''),
+          ok: sc ? 'Klok én score op 0' : 'Opnieuw beginnen',
+          alt: sc ? 'Alleen de klok op 0' : null,
+        });
+        return;
+      }
+      case 'stop': {
+        const sc = hasScore(ctx.match);
+        openSheet({
+          type: 'confirm', action: 'stop', returnFocus: 'stop', score: sc,
+          title: 'Live stoppen?',
+          text: 'De klok stopt en gaat terug naar 0:00; de wedstrijd wordt niet afgerond. Je kunt later gewoon opnieuw live starten.' +
+            (sc ? ` De stand is nu ${scoreText(ctx.match)}.` : ''),
+          ok: sc ? 'Stoppen en score wissen' : 'Live stoppen',
+          alt: sc ? 'Stoppen, score bewaren' : null,
+        });
         return;
       }
       case 'finish':
@@ -935,6 +999,27 @@
         return;
       default:
     }
+  }
+
+  function doRestart(clearScore) {
+    const now = Date.now();
+    if (clearScore) clearMatchScore();
+    setState(restart(ctx.state, now));
+    window.scrollTo && window.scrollTo({ top: 0, behavior: 'smooth' });
+    announce(`Opnieuw begonnen. Klok op 0:00${clearScore ? ', score gewist' : ''}.`);
+  }
+  function doStop(clearScore) {
+    const c = ctx;
+    if (clearScore) clearMatchScore();
+    clearState(c.storage, c.match.id);
+    releaseWake(c);
+    clearInterval(c.timer);
+    c.onExit({ reason: 'stopped', clearedScore: !!clearScore });
+  }
+  function clearMatchScore() {
+    ctx.match = Object.assign({}, ctx.match, { score: null, goals: [] });
+    ctx.localEditAt = Date.now();
+    try { ctx.onUpdate(clearScorePatch(ctx.match)); } catch (e) { console.error(e); }
   }
 
   function doNext() {
@@ -975,6 +1060,7 @@
     pauseClock,
     nextPeriod,
     reopen,
+    restart,
     markAlert,
     computeClock,
     matchMinute,
@@ -992,6 +1078,8 @@
     undoLastGoal,
     scorers,
     goalPatch,
+    clearScorePatch,
+    hasScore,
     mergeRemote,
     loadState,
     saveState,

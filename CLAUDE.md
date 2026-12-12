@@ -199,6 +199,10 @@ unmount()
 ```
 Live-state (klok, huidige periode, start-tijdstempel) staat in localStorage `jo10_live_v2`, zodat herladen of
 scherm vergrendelen de klok niet reset (rekenen met `Date.now()`, niet met tellers).
+Per ongeluk gestart: onderaan Live (zodra de klok gelopen heeft, een latere periode, de samenvatting of er een stand is)
+"↺ Opnieuw beginnen" (`Live.restart`: periode 1, 0:00, niet gestart) en "⏹ Live stoppen" (klokstatus wissen, niet afronden,
+`onExit({ reason: 'stopped', clearedScore })` → App-toast "Live gestopt"). Staat er een stand, dan vraagt de bevestiging of de
+score ook weg moet (`clearScorePatch` = `{ id, score: null, goals: [] }` via `onUpdate`).
 
 ### `JO10.App`
 Owner van de DOM-shell en navigatie. Schermen (tabbalk, 5 tabs): `start` (🏠 Start), `wedstrijd` (voorbereiden), `live`,
