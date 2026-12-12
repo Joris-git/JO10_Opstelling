@@ -111,6 +111,8 @@ Squad = {
   players: [ { name: string, active: boolean, avoid: ['K'|'V'|'M'|'S'], aliases: [string] } ],
   settings: { periods: number /*4*/, minutes: number /*50*/ },
   trainers: [ { name: string, role: 'hoofdtrainer' | 'trainer' } ],   // optioneel; namen als spelersnamen (geen . # $ / [ ], ≤ 40)
+  // In de app heet iedereen "Trainer" (de trainer wil geen "hoofdtrainer" heten): rol 'hoofdtrainer' = "Trainer + beheer"
+  // (ziet het wijzigingslog), getoond als tag "📜 beheer". Het datamodel/de regels blijven 'hoofdtrainer'|'trainer'.
   updatedAt: number,
 }
 ```
@@ -256,8 +258,8 @@ getest), bv. "Opstelling tegen PVCV (za 12 dec) aangepast: Benno afwezig, keeper
 - Regels: `t/$key/log/$id` in beide regelbestanden (id `[a-z0-9]{8,24}`, `t` getal ≤ now + 1 dag, `by` ≤ 40, `kind` ≤ 20,
   `what` 1–300, `mid` getal of tekst ≤ 40, verder niets). Getest met de emulator + echte SDK.
 - App: kaart **📜 Wijzigingen** in Team (laatste 3) + sheet met alles, per dag, filters Alles/Opstelling/Uitslag/Team en
-  per trainer; tik op een wedstrijdregel → wedstrijddetail. Alleen voor de hoofdtrainer (of iedereen zolang er geen
-  hoofdtrainer is). Weergave, geen beveiliging: wie de teamlink heeft kan het logboek ook wijzigen. Wijzigingen met een
+  per trainer; tik op een wedstrijdregel → wedstrijddetail. Alleen voor de beheerder = rol `hoofdtrainer` (of iedereen
+  zolang die er niet is). Weergave, geen beveiliging: wie de teamlink heeft kan het logboek ook wijzigen. Wijzigingen met een
   oudere app-versie staan er niet in.
 
 ### Posities afgelopen wedstrijden (Seizoen)

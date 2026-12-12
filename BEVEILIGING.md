@@ -81,7 +81,7 @@ Als alles een paar dagen goed werkt:
 
 ## Wijzigingslog (december 2026)
 
-De app houdt bij wie wat heeft aangepast (👥 Team → **📜 Wijzigingen**, alleen zichtbaar voor de hoofdtrainer).
+De app houdt bij wie wat heeft aangepast (👥 Team → **📜 Wijzigingen**, alleen zichtbaar voor de trainer met beheer).
 Daarvoor is er in Firebase een nieuw onderdeel `log` bij het team. De regels moeten dat toestaan:
 
 1. Console → **Realtime Database → Regels**.
