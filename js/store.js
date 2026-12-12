@@ -531,8 +531,8 @@
     const role = r => (r === 'hoofdtrainer' ? 'hoofdtrainer' : 'trainer');
     normalizeTrainers(n.trainers).forEach(t => {
       const o = PT[t.name.toLowerCase()];
-      if (!o) out.push({ kind: 'trainer', what: `Trainer toegevoegd: ${t.name} (${role(t.role)})` });
-      else if (role(o.role) !== role(t.role)) out.push({ kind: 'trainer', what: `${t.name} is nu ${role(t.role)}` });
+      if (!o) out.push({ kind: 'trainer', what: `Trainer toegevoegd: ${t.name}` });
+      else if (role(o.role) !== role(t.role)) out.push({ kind: 'trainer', what: role(t.role) === 'hoofdtrainer' ? `${t.name} beheert nu de app` : `${t.name} beheert de app niet meer` });
     });
     normalizeTrainers(p.trainers).forEach(t => { if (!NT[t.name.toLowerCase()]) out.push({ kind: 'trainer', what: `Trainer verwijderd: ${t.name}` }); });
     const ps = p.settings || {}, ns = n.settings || {};
@@ -1372,7 +1372,7 @@
     if (S.gotRemoteSquad || S.squadDenied) return saveSquad(merged).then(getSquad);
     S.meta.pendingTrainers = normalizeTrainers((S.meta.pendingTrainers || []).concat([tr]));
     persistMeta();
-    try { addLog([{ kind: 'trainer', what: `Trainer toegevoegd: ${tr.name} (${tr.role === 'hoofdtrainer' ? 'hoofdtrainer' : 'trainer'})` }]); } catch (e) { /* */ }
+    try { addLog([{ kind: 'trainer', what: `Trainer toegevoegd: ${tr.name}` }]); } catch (e) { /* */ }
     S.squad = normalizeSquad(merged);
     writeJSON(cfg().LS_SQUAD || 'jo10_squad_v2', S.squad);
     return Promise.resolve(getSquad());

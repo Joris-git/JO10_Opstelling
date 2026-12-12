@@ -48,7 +48,7 @@
     },
     LS_MATCHES: 'jo10_matches_v1', LS_SQUAD: 'jo10_squad_v2', LS_DRAFT: 'jo10_draft_v2', LS_THEME: 'jo10_theme', LS_LIVE: 'jo10_live_v2',
     LS_FORMATION: 'jo10_formatie_v2', LS_ME: 'jo10_me_v2',
-    TRAINER_ROLES: { hoofdtrainer: 'Hoofdtrainer', trainer: 'Trainer' },
+    TRAINER_ROLES: { hoofdtrainer: 'Trainer', trainer: 'Trainer' },
   };
   const C = () => JO10.Config || FALLBACK_CFG;
   const POS = code => ((C().POSITIONS || FALLBACK_CFG.POSITIONS)[code]) || { code, label: code, icon: '', color: '#94a3b8' };
@@ -1614,7 +1614,7 @@
     const rows = tl.map((t, i) => `<li><button type="button" class="prow" data-act="edit-trainer" data-i="${i}">
       <span class="prow__avatar prow__avatar--tr" aria-hidden="true">${esc(t.name.slice(0, 1).toUpperCase())}</span>
       <span class="prow__main"><span class="prow__name">${esc(t.name)}${isMe(t.name) ? ' <span class="tag tag--me">jij</span>' : ''}</span>
-        <span class="prow__meta"><span class="tag">${esc(ROLE_LABEL(t.role))}</span></span></span>
+        <span class="prow__meta"><span class="tag">${esc(ROLE_LABEL(t.role))}</span>${t.role === 'hoofdtrainer' ? '<span class="tag">📜 beheer</span>' : ''}</span></span>
       <span class="prow__chev" aria-hidden="true">›</span></button></li>`).join('');
     return `<div class="card" id="team-trainers"><div class="card__head"><h2 class="card__title">🧑‍🏫 Trainers <span class="count-badge">${tl.length}</span></h2></div>
       <p class="me-line">Op dit toestel: ${cur ? `<b>${esc(cur)}</b>` : '<i>nog niet ingesteld</i>'} <button type="button" class="link-btn" data-act="me-change">${cur ? 'Wijzig' : 'Wie ben jij?'}</button></p>
@@ -1629,7 +1629,8 @@
 
   // ── Wijzigingslog (beheer) ─────────────────────────────────────────
   // Wie heeft wat aangepast: Store.getLog (Firebase t/{sleutel}/log, plus nog niet verstuurde regels van dit toestel).
-  // Zichtbaar voor de hoofdtrainer (of voor iedereen zolang er geen hoofdtrainer is ingesteld). Alleen weergave:
+  // Zichtbaar voor de beheerder (rol 'hoofdtrainer' in de data, in de app gewoon "Trainer" + beheer), of voor iedereen
+  // zolang er geen beheerder is ingesteld. Alleen weergave:
   // wie de teamlink heeft kan alles, dus dit is overzicht, geen beveiliging.
   const LOG_KIND = {
     nieuw: ['✨', 'opstelling'], opstelling: ['📋', 'opstelling'], verwijderd: ['🗑️', 'opstelling'], terug: ['↩️', 'opstelling'],
@@ -1693,7 +1694,7 @@
     const recent = L ? L.entries.slice(0, 3) : [];
     return `<div class="card" id="team-log"><div class="card__head"><h2 class="card__title">📜 Wijzigingen</h2>
         ${L && L.entries.length ? `<span class="count-badge">${L.entries.length}${L.entries.length >= 300 ? '+' : ''}</span>` : ''}</div>
-      <p class="hint log-hint">Wie heeft wat aangepast: opstellingen, uitslagen, spelers en trainers. Alleen zichtbaar voor de hoofdtrainer.</p>
+      <p class="hint log-hint">Wie heeft wat aangepast: opstellingen, uitslagen, spelers en trainers. Alleen zichtbaar voor wie de app beheert.</p>
       ${!L ? '<p class="hint">Laden…</p>' : recent.length ? `<ul class="llist">${recent.map(logRowHTML).join('')}</ul>` : '<p class="hint">Nog geen wijzigingen vastgelegd. Vanaf nu komt hier elke opgeslagen wijziging bij.</p>'}
       ${logNoteHTML(L)}
       ${L && L.entries.length ? '<button type="button" class="btn btn--secondary btn--block" data-act="log-open">📜 Alle wijzigingen bekijken</button>' : ''}</div>`;
@@ -1749,9 +1750,10 @@
     S.editTrainer = { name: t.name };
     openSheet({
       title: `${esc(t.name)}${isMe(t.name) ? ' <small class="sheet__sub">jij</small>' : ''}`,
-      body: `<div class="field"><span class="field__label" id="lbl-role">Rol</span>
-          <div class="seg" role="group" aria-labelledby="lbl-role">${['hoofdtrainer', 'trainer'].map(r =>
-            `<button type="button" class="seg__btn" data-act="tr-role" data-v="${r}" aria-pressed="${t.role === r}">${esc(ROLE_LABEL(r))}</button>`).join('')}</div></div>
+      body: `<div class="field"><span class="field__label" id="lbl-role">Beheer</span>
+          <div class="seg" role="group" aria-labelledby="lbl-role">${[['trainer', 'Trainer'], ['hoofdtrainer', 'Trainer + beheer']].map(([r, l]) =>
+            `<button type="button" class="seg__btn" data-act="tr-role" data-v="${r}" aria-pressed="${t.role === r}">${esc(l)}</button>`).join('')}</div>
+          <p class="hint">Beheer = ziet het wijzigingslog (📜 Wijzigingen).</p></div>
         ${isMe(t.name) ? '<p class="note note--ok">✓ Dit ben jij op dit toestel.</p>'
           : `<div class="opt-list tr-me"><button type="button" class="opt" data-act="tr-me"><span class="opt__icon" aria-hidden="true">🙋</span><span class="opt__text"><b>Dit ben ik</b><small>Op dit toestel opslaan als ${esc(t.name)}</small></span></button></div>`}`,
       actions: `<button type="button" class="btn btn--danger-ghost" data-act="tr-delete">🗑️ Verwijderen</button>
@@ -1766,7 +1768,7 @@
     if (t.role === role) return;
     t.role = role === 'hoofdtrainer' ? 'hoofdtrainer' : 'trainer';
     $$('#sheet-root [data-act="tr-role"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === t.role)));
-    await persistSquad(sq, `${t.name}: ${ROLE_LABEL(t.role).toLowerCase()}`);
+    await persistSquad(sq, t.role === 'hoofdtrainer' ? `${t.name} beheert nu de app` : `${t.name} beheert de app niet meer`);
   }
   async function deleteTrainer() {
     if (!S.editTrainer) return;
@@ -2998,7 +3000,7 @@
       <p class="note note--warn sec-note"><b>Nog niet beveiligd.</b> Wie het adres van de database kent (het staat in de openbare code), kan de namen van de spelers lezen en alles wissen.</p>
       <button type="button" class="btn btn--primary btn--block btn--lg" data-act="sec-start"${can.ok ? '' : ' disabled'}>🔒 Beveiliging aanzetten</button>
       ${why ? `<p class="hint">${esc(why)}</p>` : ''}
-      <p class="hint">Eenmalig, door de hoofdtrainer. Doe eerst stap 1 uit de handleiding <b>BEVEILIGING.md</b> (nieuwe database-regels publiceren).</p></div>`;
+      <p class="hint">Eenmalig, door de trainer die de app beheert. Doe eerst stap 1 uit de handleiding <b>BEVEILIGING.md</b> (nieuwe database-regels publiceren).</p></div>`;
   }
   function refreshSecurityCard() {
     const el = doc.getElementById('team-security');
@@ -3021,7 +3023,7 @@
     const n = St.getMatches().length; const p = St.getSquad().players.length;
     const ok = await confirmHTML({
       title: '🔒 Beveiliging aanzetten?', ok: 'Beveiliging aanzetten',
-      html: `<p class="sheet__msg">Dit doe je één keer, op de telefoon van de hoofdtrainer:</p>
+      html: `<p class="sheet__msg">Dit doe je één keer, op je eigen telefoon:</p>
         <ol class="sec-steps">
           <li>De app maakt een <b>geheime teamlink</b>.</li>
           <li>Alle wedstrijden (${n}) en de selectie (${p} spelers) worden gekopieerd naar een <b>beveiligde plek</b> en daarna gecontroleerd.</li>
@@ -3090,7 +3092,7 @@
           ${navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="btn btn--secondary btn--block" data-act="key-paste">📋 Plak uit klembord</button>' : ''}
           <button type="submit" class="btn btn--primary btn--block btn--lg">🔓 Openen</button>
         </form>
-        <p class="hint">Geen link? Vraag hem aan de hoofdtrainer (👥 Team → 🔒 Beveiliging → Teamlink delen).</p>
+        <p class="hint">Geen link? Vraag hem aan de trainer (👥 Team → 🔒 Beveiliging → Teamlink delen).</p>
         <p class="hint">Staat de app op je beginscherm? Dan moet je de link daar één keer plakken, ook als je hem in Safari al geopend hebt.</p>
       </div></div>`;
     doc.body.appendChild(host);

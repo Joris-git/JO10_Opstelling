@@ -1341,7 +1341,8 @@ test('describeSquadChange: spelers, naam gewijzigd, inactief, liever niet, train
   assert.deepEqual(w(Object.assign({}, base, { players: [{ name: 'Arno' }, { name: 'Bennie' }] })), ['Naam gewijzigd: Benno → Bennie']);
   assert.deepEqual(w(Object.assign({}, base, { players: [{ name: 'Arno', active: false }, { name: 'Benno', avoid: ['S', 'K'] }] })),
     ['Arno op inactief gezet', 'Benno liever niet: keeper, spits']);
-  assert.deepEqual(w(Object.assign({}, base, { trainers: [{ name: 'Joop', role: 'hoofdtrainer' }, { name: 'Mark', role: 'trainer' }] })), ['Trainer toegevoegd: Mark (trainer)']);
+  assert.deepEqual(w(Object.assign({}, base, { trainers: [{ name: 'Joop', role: 'hoofdtrainer' }, { name: 'Mark', role: 'trainer' }] })), ['Trainer toegevoegd: Mark']);
+  assert.deepEqual(w(Object.assign({}, base, { trainers: [{ name: 'Joop', role: 'trainer' }] })), ['Joop beheert de app niet meer']);
   assert.deepEqual(w(Object.assign({}, base, { trainers: [] })), ['Trainer verwijderd: Joop']);
   assert.deepEqual(w(Object.assign({}, base, { settings: { periods: 2, minutes: 50 } })), ['Wedstrijdduur: 2 periodes, 50 min']);
   assert.deepEqual(w(JSON.parse(JSON.stringify(base))), []);

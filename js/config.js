@@ -152,7 +152,7 @@
 
     // Trainers (in jo10_squad.trainers). Iedereen met de app-link ziet en bewerkt dezelfde gegevens;
     // de naam is alleen voor "door Mark · 10:32" en meldingen als een andere trainer iets wijzigt.
-    TRAINER_ROLES: { hoofdtrainer: 'Hoofdtrainer', trainer: 'Trainer' },
+    TRAINER_ROLES: { hoofdtrainer: 'Trainer', trainer: 'Trainer' },   // rol 'hoofdtrainer' = beheer (wijzigingslog); in de app heet iedereen "Trainer"
     MAX_TRAINERS: 20,
 
     // Aanvoerder: rouleert per wedstrijd (Scheduler.captainPlan) en is verantwoordelijk voor de teamspirit.
