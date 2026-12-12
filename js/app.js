@@ -2339,11 +2339,15 @@
     const f = modFn('Live', 'unmount');
     if (f) try { f(); } catch (e) { console.warn('[JO10] Live.unmount', e); }
   }
-  function exitLive() {
+  function exitLive(info) {
     const id = S.liveMounted;
     unmountLive();
     S.liveMatchId = null; saveUI();
     if (S.screen === 'live') renderLive();
+    if (info && info.reason === 'stopped') {   // per ongeluk gestart: live gestopt zonder af te ronden
+      toast(info.clearedScore ? '⏹️ Live gestopt · klok en score staan weer op 0' : '⏹️ Live gestopt · de klok staat weer op 0', 'info');
+      return;
+    }
     // Live wist zijn klokstatus alleen bij "Afronden"; bij "‹ Terug" loopt de klok door.
     let running = false;
     try { running = String(id) in JSON.parse(localStorage.getItem(C().LS_LIVE || 'jo10_live_v2') || '{}'); } catch (e) { /* negeren */ }
