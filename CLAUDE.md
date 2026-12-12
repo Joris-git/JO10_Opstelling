@@ -29,7 +29,7 @@ Primair gebruik: **telefoon langs de lijn** (iPhone Safari), soms desktop.
 | `js/tour.js` + `css/tour.css` | Rondleiding door de app (7 veegbare kaartjes) + pure beslislogica wanneer tonen | `JO10.Tour` |
 | `js/app.js` + `css/app.css` | UI-shell, schermen, state, rendering | `JO10.App` |
 | `test/*.test.js` | `node --test test/*.test.js` — unit tests voor scheduler/store/io-logica | |
-| `database.rules.stap1.json` / `database.rules.json` | Firebase-regels: overgang (oude paden nog open) / eind (oude paden dicht). Handmatig in de console plakken | |
+| `database.rules.stap1.json` / `database.rules.json` | Firebase-regels: overgang (oude paden nog open) / eind (oude paden dicht), incl. `t/$key/log`. Handmatig in de console plakken | |
 | `BEVEILIGING.md` | Stappenplan (NL) voor de trainer: regels publiceren, beveiliging aanzetten, oude plek dicht, opruimen | |
 
 Elk JS-bestand is een IIFE: `(function(root){ const JO10 = root.JO10 = root.JO10 || {}; ... })(typeof window!=='undefined'?window:globalThis);`
@@ -177,6 +177,9 @@ useKey(linkOfSleutel) → Promise<{ ok, state: 'ok'|'same'|'timeout'|'invalid'|'
 canEnableSecurity() → { ok, reason: null|'on'|'locked'|'offline'|'denied'|'syncing' }
 enableSecurity() → Promise<{ key, matches, players, markerOk }>   // migratie
 checkTeamData(matches, squad) → [NL-melding]                    // spiegel van de validatieregels
+// wijzigingslog (zie "Wijzigingslog")
+getLog({ limit }) → Promise<{ entries: [{ id, t, by, kind, what, mid?, pending? }], source: 'server'|'local', denied, keyless }>
+describeMatchChange(prev|null, next|null) → [{ kind, what, mid }] ; describeSquadChange(prev, next) → [{ kind, what }]
 ```
 Spelersnamen mogen geen `. # $ / [ ]` bevatten (Firebase-sleutels); Store/UI valideren dit.
 Een wedstrijd zonder periodes wordt niet naar Firebase geschreven (v1 crasht op lege `periodes`).
@@ -236,6 +239,26 @@ app-adres met de melding dat de beveiliging nog niet aan staat).
   (`draft.dirty`) en een andere opstelling op de server → banner "Mark heeft deze opstelling intussen gewijzigd" met
   "Laad versie van Mark" / "Mijn versie houden". Opslaan terwijl de opstelling elders gewijzigd is → bevestigen.
 - Nieuwe wedstrijd opslaan terwijl er al één is met dezelfde datum en tegenstander → bevestigen (geen dubbele).
+
+### Wijzigingslog (beheer)
+Elk toestel legt zijn eigen wijzigingen vast in Firebase `t/{sleutel}/log/{id}` (`Config.fbPaths(key).log`; zonder sleutel
+alleen lokaal): `{ t, by, kind, what, mid? }`. `id` = tijd in base36 (9 tekens) + 5 willekeurige tekens `[a-z0-9]`.
+`kind`: `nieuw`|`opstelling`|`uitslag`|`notitie`|`verwijderd`|`terug`|`speler`|`trainer`|`instelling`|`beveiliging`;
+`what` = korte NL-zin (≤ 300) uit `Store.describeMatchChange(prev, next)` / `Store.describeSquadChange(prev, next)` (puur,
+getest), bv. "Opstelling tegen PVCV (za 12 dec) aangepast: Benno afwezig, keepers …", "Stand tegen PVCV (za 12 dec): 3-2".
+- Store: `saveMatch`/`deleteMatch`/`restoreFromTrash`/`saveSquad`/`addTrainer`/`enableSecurity` → `addLog` → wachtrij in
+  localStorage `jo10_log_v1` (`Config.LS_LOG`: `{ pending, last, cache }`) → `flushLog` (per regel `set()`, idempotent).
+  Snel na elkaar (zelfde soort + wedstrijd + trainer; opstelling/notitie 15 min, uitslag 4 uur) = dezelfde id bijwerken; de
+  opstelling wordt dan vergeleken met de versie van vóór de eerste wijziging. Regels van vóór een sleutelwissel naar een
+  ánder team worden niet verstuurd (wel die van zonder sleutel → na de migratie).
+- Weigeren de regels het pad (nog niet gepubliceerd) → `S.logDenied`, regels blijven lokaal; sync van wedstrijden/selectie
+  merkt er niets van. `getLog({ limit }) → { entries (nieuwste eerst, pending gemarkeerd), source, denied, keyless }`.
+- Regels: `t/$key/log/$id` in beide regelbestanden (id `[a-z0-9]{8,24}`, `t` getal ≤ now + 1 dag, `by` ≤ 40, `kind` ≤ 20,
+  `what` 1–300, `mid` getal of tekst ≤ 40, verder niets). Getest met de emulator + echte SDK.
+- App: kaart **📜 Wijzigingen** in Team (laatste 3) + sheet met alles, per dag, filters Alles/Opstelling/Uitslag/Team en
+  per trainer; tik op een wedstrijdregel → wedstrijddetail. Alleen voor de hoofdtrainer (of iedereen zolang er geen
+  hoofdtrainer is). Weergave, geen beveiliging: wie de teamlink heeft kan het logboek ook wijzigen. Wijzigingen met een
+  oudere app-versie staan er niet in.
 
 ### Posities afgelopen wedstrijden (Seizoen)
 Bovenaan 📊 Seizoen: kaart "🧩 Posities afgelopen wedstrijden" (`posHistoryHTML`). Rij per speler, kolom per gespeelde

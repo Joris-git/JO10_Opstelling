@@ -253,7 +253,7 @@
       const f = modFn('Store', 'saveMatch');
       // Store schrijft lokaal synchroon: meteen als "gezien" markeren, zodat de echo van de server
       // niet als wijziging van een andere trainer gemeld wordt.
-      if (f) { const p = f(m); markSeen(); return p; }
+      if (f) { const p = f(m); markSeen(); logStale(); return p; }
       const list = Local.matches(); const rec = Object.assign({}, m, { updatedAt: Date.now() });
       const i = list.findIndex(x => sameId(x.id, m.id));
       if (i >= 0) list[i] = rec; else list.push(rec);
@@ -261,12 +261,12 @@
     },
     async deleteMatch(id) {
       const f = modFn('Store', 'deleteMatch');
-      if (f) { const p = f(id); markSeen(); return p; }
+      if (f) { const p = f(id); markSeen(); logStale(); return p; }
       Local.writeMatches(Local.matches().filter(x => !sameId(x.id, id)));
     },
     async saveSquad(sq) {
       const f = modFn('Store', 'saveSquad');
-      if (f) return f(sq);
+      if (f) { const p = f(sq); logStale(); return p; }
       lsSet(C().LS_SQUAD, JSON.stringify(Object.assign({}, sq, { updatedAt: Date.now() })));
     },
     getDraft() { return St.run('getDraft', [], () => lsJSON(C().LS_DRAFT)); },
@@ -275,6 +275,8 @@
     getStatus() { return St.run('getStatus', [], () => 'offline') || 'offline'; },
     onStatus(cb) { const f = modFn('Store', 'onStatus'); if (f) { try { f(cb); } catch (e) { console.warn(e); } } },
   };
+  // Wijzigingslog verouderd na een eigen opslag of een wijziging van een ander → bij de volgende weergave opnieuw lezen
+  function logStale() { if (S.log) S.log.at = 0; }
   const settings = () => St.getSquad().settings;
   const settingsFor = m => Object.assign({}, settings(), { periods: (m && m.periodes && m.periodes.length) || settings().periods });
   // Historie met bijnamen/oude namen omgezet naar de huidige spelersnaam (Team → bijnamen), zodat
@@ -1624,6 +1626,111 @@
       <button type="button" class="btn btn--primary btn--block btn--lg invite-btn" data-act="invite">📲 Tweede trainer uitnodigen</button>
       <p class="hint">Alle trainers gebruiken dezelfde ${teamKey() ? 'teamlink' : 'app-link'} en zien en bewerken dezelfde opstellingen. Bij elke opstelling staat wie hem gemaakt of gewijzigd heeft.</p></div>`;
   }
+
+  // ── Wijzigingslog (beheer) ─────────────────────────────────────────
+  // Wie heeft wat aangepast: Store.getLog (Firebase t/{sleutel}/log, plus nog niet verstuurde regels van dit toestel).
+  // Zichtbaar voor de hoofdtrainer (of voor iedereen zolang er geen hoofdtrainer is ingesteld). Alleen weergave:
+  // wie de teamlink heeft kan alles, dus dit is overzicht, geen beveiliging.
+  const LOG_KIND = {
+    nieuw: ['✨', 'opstelling'], opstelling: ['📋', 'opstelling'], verwijderd: ['🗑️', 'opstelling'], terug: ['↩️', 'opstelling'],
+    uitslag: ['⚽', 'uitslag'], notitie: ['📝', 'uitslag'],
+    speler: ['👤', 'team'], trainer: ['🧑‍🏫', 'team'], instelling: ['⚙️', 'team'], beveiliging: ['🔒', 'team'],
+  };
+  const LOG_FILTERS = [['all', 'Alles'], ['opstelling', 'Opstelling'], ['uitslag', 'Uitslag'], ['team', 'Team']];
+  function isAdmin() {
+    const tl = trainerList();
+    if (!tl.some(t => t.role === 'hoofdtrainer')) return true;
+    return tl.some(t => t.role === 'hoofdtrainer' && isMe(t.name));
+  }
+  function loadLog(force) {
+    const f = modFn('Store', 'getLog'); if (!f) return Promise.resolve(null);
+    if (S.logLoading) return S.logLoading;
+    if (!force && S.log && Date.now() - S.log.at < 30000) return Promise.resolve(S.log);
+    S.logLoading = Promise.resolve(f({ limit: 300 })).then(r => {
+      S.log = Object.assign({ entries: [] }, r, { at: Date.now() });
+      return S.log;
+    }, e => { console.warn('[JO10] logboek', e); S.log = { entries: [], source: 'local', at: Date.now(), failed: true }; return S.log; })
+      .then(r => {
+        S.logLoading = null;
+        if (S.screen === 'team') { const c = $('#team-log'); if (c) c.outerHTML = logCardHTML(); }
+        if (S.logSheet) refreshLogSheet();
+        return r;
+      });
+    return S.logLoading;
+  }
+  function logWhen(t) {
+    const d = new Date(t);
+    return d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+  }
+  function logDay(t) {
+    const iso = isoOf(new Date(t)); const today = todayISO();
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    if (iso === today) return 'Vandaag';
+    if (iso === isoOf(y)) return 'Gisteren';
+    return fmtDate(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  function logRowHTML(e) {
+    const k = LOG_KIND[e.kind] || ['•', 'team'];
+    const m = e.mid != null ? findMatch(e.mid) : null;
+    const inner = `<span class="lrow__ic" aria-hidden="true">${k[0]}</span>
+      <span class="lrow__main"><span class="lrow__what">${esc(e.what)}</span>
+        <span class="lrow__meta"><b>${esc(e.by ? (isMe(e.by) ? `${e.by} (jij)` : e.by) : 'onbekend')}</b> · ${esc(logWhen(e.t))}${e.pending ? ' · <span class="lrow__pend">⏳ nog niet verstuurd</span>' : ''}</span></span>
+      ${m ? '<span class="prow__chev" aria-hidden="true">›</span>' : ''}`;
+    return m ? `<li><button type="button" class="lrow lrow--btn" data-act="log-match" data-id="${esc(m.id)}">${inner}</button></li>`
+      : `<li><div class="lrow">${inner}</div></li>`;
+  }
+  function logNoteHTML(L) {
+    if (!L) return '';
+    if (L.keyless) return '<p class="note note--warn">Het logboek wordt pas online bewaard als de beveiliging aan staat (🔒 Beveiliging). Tot dan zie je alleen wijzigingen van dit toestel.</p>';
+    if (L.denied) return '<p class="note note--warn">Het logboek kan nog niet online worden bewaard: publiceer eerst de nieuwe database-regels in Firebase (zie BEVEILIGING.md, “Wijzigingslog”). Tot dan zie je alleen wijzigingen van dit toestel.</p>';
+    if (L.source !== 'server') return '<p class="note note--info">Geen verbinding: je ziet de laatst geladen wijzigingen en die van dit toestel.</p>';
+    return '';
+  }
+  function logCardHTML() {
+    if (!modFn('Store', 'getLog') || !isAdmin()) return '<div id="team-log" hidden></div>';
+    const L = S.log;
+    if (!L || Date.now() - L.at > 30000) loadLog(true);   // logStale() zet at op 0 na een wijziging
+    const recent = L ? L.entries.slice(0, 3) : [];
+    return `<div class="card" id="team-log"><div class="card__head"><h2 class="card__title">📜 Wijzigingen</h2>
+        ${L && L.entries.length ? `<span class="count-badge">${L.entries.length}${L.entries.length >= 300 ? '+' : ''}</span>` : ''}</div>
+      <p class="hint log-hint">Wie heeft wat aangepast: opstellingen, uitslagen, spelers en trainers. Alleen zichtbaar voor de hoofdtrainer.</p>
+      ${!L ? '<p class="hint">Laden…</p>' : recent.length ? `<ul class="llist">${recent.map(logRowHTML).join('')}</ul>` : '<p class="hint">Nog geen wijzigingen vastgelegd. Vanaf nu komt hier elke opgeslagen wijziging bij.</p>'}
+      ${logNoteHTML(L)}
+      ${L && L.entries.length ? '<button type="button" class="btn btn--secondary btn--block" data-act="log-open">📜 Alle wijzigingen bekijken</button>' : ''}</div>`;
+  }
+  function logSheetBody() {
+    const L = S.log || { entries: [] };
+    const F = S.logFilter || (S.logFilter = { kind: 'all', by: '' });
+    const people = [...new Set(L.entries.map(e => e.by || ''))].sort((a, b) => (a || '~').localeCompare(b || '~', 'nl'));
+    const list = L.entries.filter(e => (F.kind === 'all' || (LOG_KIND[e.kind] || [0, 'team'])[1] === F.kind) && (!F.by || (e.by || '') === (F.by === '-' ? '' : F.by)));
+    let day = ''; let html = '';
+    list.forEach(e => {
+      const d = logDay(e.t);
+      if (d !== day) { html += `${day ? '</ul>' : ''}<h3 class="lday">${esc(d)}</h3><ul class="llist">`; day = d; }
+      html += logRowHTML(e);
+    });
+    if (day) html += '</ul>';
+    return `<div class="log-filters" role="group" aria-label="Soort wijziging">${LOG_FILTERS.map(([v, l]) => `<button type="button" class="fchip" data-act="log-filter" data-v="${v}" aria-pressed="${F.kind === v}">${l}</button>`).join('')}</div>
+      ${people.length > 1 ? `<label class="log-by"><span class="sr-only">Trainer</span><select class="input" data-change="log-by">
+        <option value="">Alle trainers</option>${people.map(n => `<option value="${esc(n || '-')}"${(F.by || '') === (n || '-') && F.by ? ' selected' : ''}>${esc(n || 'onbekend')}</option>`).join('')}</select></label>` : ''}
+      ${logNoteHTML(S.log)}
+      ${S.logLoading && !S.log ? '<p class="hint">Laden…</p>' : html || '<p class="hint">Geen wijzigingen met dit filter.</p>'}
+      <p class="hint">De laatste ${L.entries.length >= 300 ? '300 ' : ''}wijzigingen sinds het logboek bestaat. Wijzigingen met een oudere versie van de app staan er niet in.</p>`;
+  }
+  function openLogSheet() {
+    S.logSheet = true;
+    openSheet({
+      title: '📜 Wijzigingen', className: 'sheet--log', body: logSheetBody(),
+      actions: '<button type="button" class="btn btn--secondary" data-act="log-refresh">↻ Vernieuwen</button><button type="button" class="btn btn--primary" data-act="sheet-close">Sluiten</button>',
+      onClose: () => { S.logSheet = false; },
+    });
+    loadLog();
+  }
+  function refreshLogSheet() {
+    if (!S.logSheet || !sheetState) { S.logSheet = false; return; }
+    const body = $('#sheet-root .sheet--log .sheet__body'); if (!body) { S.logSheet = false; return; }
+    const y = body.scrollTop; body.innerHTML = logSheetBody(); body.scrollTop = y;
+  }
   async function addTrainerForm(form) {
     const input = form.elements.namedItem('name');
     const n = (input.value || '').trim().replace(/\s+/g, ' ');
@@ -2819,6 +2926,7 @@
         <p class="hint">Tik op een speler om de naam, “liever niet”-posities of bijnamen aan te passen.</p>
       </div>
       ${trainersTeamHTML()}
+      ${logCardHTML()}
       ${securityHTML()}
       <div class="card"><h2 class="card__title">⚙️ Wedstrijd</h2>
         <div class="set-row"><span class="set-row__label" id="lbl-per">Aantal periodes</span>
@@ -3316,6 +3424,10 @@
     'home-new': () => homeNew(),
     'me-change': () => askWhoAmI(),
     'me-pick': ds => pickMe(ds.name),
+    'log-open': () => openLogSheet(),
+    'log-refresh': () => { loadLog(true).then(() => toast('Wijzigingen bijgewerkt', 'info', { ms: 1800 })); },
+    'log-filter': ds => { S.logFilter = Object.assign(S.logFilter || { by: '' }, { kind: ds.v }); refreshLogSheet(); },
+    'log-match': ds => { S.logSheet = false; closeSheet(true); go('seizoen', { matchId: findMatch(ds.id) ? findMatch(ds.id).id : ds.id }); },
     'wk-step': ds => welcomeStep(ds.step),
     'wk-me': ds => welcomeMe(ds.name),
     'wk-done': () => welcomeDone(),
@@ -3351,6 +3463,7 @@
     datum: v => { if (!v) return; S.draft.datum = v; changed(); $$('[data-act="date-quick"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); renderProgress(); },
   };
   const CHANGE = {
+    'log-by': t => { S.logFilter = Object.assign(S.logFilter || { kind: 'all' }, { by: t.value }); refreshLogSheet(); },
     keeper: (el) => {
       const d = S.draft; const v = el.value; const half = el.dataset.half;
       const idx = half === 'all' ? Array.from({ length: d.periods }, (_, i) => i) : halvesOf(d.periods)[+half] || [];
@@ -3430,6 +3543,8 @@
   function isTyping() { const a = doc.activeElement; return !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)); }
   function onRemoteChange() {
     if (!S.ready) return;
+    logStale();
+    if (S.logSheet) loadLog(true);
     try {
       // Welkomstronde open: trainers en volgende wedstrijd komen vaak pas net binnen → stap 1/2 bijwerken.
       if ((S.welcomeStep === 1 || S.welcomeStep === 2) && !isTyping() && wkSig() !== S.wkSig) welcomeStep(S.welcomeStep);

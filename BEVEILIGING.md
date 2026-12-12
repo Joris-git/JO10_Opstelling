@@ -79,6 +79,20 @@ Als alles een paar dagen goed werkt:
 
 (In de console mag jij als eigenaar altijd alles; de regels gelden alleen voor de app.)
 
+## Wijzigingslog (december 2026)
+
+De app houdt bij wie wat heeft aangepast (👥 Team → **📜 Wijzigingen**, alleen zichtbaar voor de hoofdtrainer).
+Daarvoor is er in Firebase een nieuw onderdeel `log` bij het team. De regels moeten dat toestaan:
+
+1. Console → **Realtime Database → Regels**.
+2. Vervang alles door de inhoud van **`database.rules.json`** uit deze repository (of
+   `database.rules.stap1.json` als je stap 3 nog niet gedaan hebt).
+3. Klik **Publiceren**.
+
+Zolang dat niet gebeurd is, blijft alles gewoon werken; alleen het logboek blijft dan op elk toestel staan en
+toont de app de melding "publiceer eerst de nieuwe database-regels". Daarna worden de bewaarde regels
+vanzelf verstuurd.
+
 ---
 
 ## Vragen

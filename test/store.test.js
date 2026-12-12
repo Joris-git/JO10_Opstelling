@@ -995,9 +995,9 @@ test('teamsleutel uit link/hash/kale sleutel; teamLink; ongeldige invoer', () =>
   assert.equal(Config.parseTeamKey(''), null);
   assert.equal(Config.parseTeamKey(null), null);
   assert.equal(Config.teamLink('https://x.nl/app/#oud', KEY), `https://x.nl/app/#k=${KEY}`);
-  assert.deepEqual(Config.fbPaths(KEY), { base: `t/${KEY}`, matches: `t/${KEY}/matches`, squad: `t/${KEY}/squad` });
-  assert.deepEqual(Config.fbPaths(''), { base: '', matches: 'jo10_matches', squad: 'jo10_squad' });
-  assert.deepEqual(Config.fbPaths('kort'), { base: '', matches: 'jo10_matches', squad: 'jo10_squad' });
+  assert.deepEqual(Config.fbPaths(KEY), { base: `t/${KEY}`, matches: `t/${KEY}/matches`, squad: `t/${KEY}/squad`, log: `t/${KEY}/log` });
+  assert.deepEqual(Config.fbPaths(''), { base: '', matches: 'jo10_matches', squad: 'jo10_squad', log: null });
+  assert.deepEqual(Config.fbPaths('kort'), { base: '', matches: 'jo10_matches', squad: 'jo10_squad', log: null });
 });
 
 test('newTeamKey: 24 tekens [A-Za-z0-9], steeds anders', () => {
@@ -1073,7 +1073,9 @@ test('migratie: actuele server + openstaande lokale ops → t/{sleutel}, control
   fb.log.writes.length = 0;
   await Store.saveMatch(mk(10, '2025-09-10'));
   await settle();
-  assert.deepEqual(fb.log.writes, [`${base}/matches`]);
+  // (plus regels voor het wijzigingslog, ook alleen op de nieuwe plek)
+  assert.deepEqual(fb.log.writes.filter(w => !w.startsWith(`${base}/log/`)), [`${base}/matches`]);
+  assert.ok(fb.log.writes.some(w => w.startsWith(`${base}/log/`)));
   assert.ok(fb.server[`${base}/matches`].some(m => m.id === 10));
   // herladen: sleutel blijft, zelfde gegevens, geen reconcile nodig
   Store._setEnv({ firebase: fb, localStorage: ls });
@@ -1310,4 +1312,105 @@ test('checkTeamData: alles wat de app maakt is geldig; rommel wordt benoemd', as
   assert.ok(probs.some(p => /selectie: instellingen ontbreken/.test(p)));
   assert.deepEqual(Store.checkTeamData([], { players: [{ name: 'x'.repeat(41) }], settings: { periods: 4, minutes: 50 } }),
     ['selectie: speler 1: naam ontbreekt of is te lang']);
+});
+
+// ── wijzigingslog ───────────────────────────────────────────────────────────
+const logOf = fb => Object.keys(fb.server).filter(p => p.startsWith(`t/${KEY}/log/`)).map(p => Object.assign({ id: p.split('/').pop() }, fb.server[p]));
+
+test('describeMatchChange: nieuw, opstelling (afwezig, keepers, aanvoerder), uitslag, notitie, verwijderd', () => {
+  const a = mk(1, '2026-12-12', { tegenstander: 'PVCV', aanwezig: ['Arno', 'Niels', 'Boris', 'Cor', 'Jelle', 'Ivo', 'Gilles', 'Benno'], keepers: ['Arno', 'Arno', 'Niels', 'Niels'] });
+  assert.deepEqual(Store.describeMatchChange(null, a), [{ kind: 'nieuw', mid: 1, what: 'Opstelling gemaakt tegen PVCV (za 12 dec): 8 spelers' }]);
+  const b = Object.assign(JSON.parse(JSON.stringify(a)), { aanwezig: a.aanwezig.filter(n => n !== 'Benno'), keepers: ['Cor', 'Cor', 'Niels', 'Niels'], aanvoerder: 'Ivo' });
+  const r = Store.describeMatchChange(a, b);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].kind, 'opstelling');
+  assert.equal(r[0].what, 'Opstelling tegen PVCV (za 12 dec) aangepast: Benno afwezig, keepers Cor, Cor, Niels, Niels, aanvoerder Ivo');
+  const c = Object.assign(JSON.parse(JSON.stringify(a)), { periodes: [{ posities: { Arno: 'K', Niels: 'M', Boris: 'V', Cor: 'V', Jelle: 'S', Ivo: 'S' }, wissels: ['Gilles', 'Benno'] }] });
+  assert.equal(Store.describeMatchChange(a, c)[0].what, 'Opstelling tegen PVCV (za 12 dec) aangepast: posities gewijzigd');
+  const d = Object.assign(JSON.parse(JSON.stringify(a)), { score: { home: 3, away: 2 }, notitie: 'Goed gespeeld', updatedAt: 99 });
+  assert.deepEqual(Store.describeMatchChange(a, d).map(x => [x.kind, x.what]), [
+    ['uitslag', 'Stand tegen PVCV (za 12 dec): 3-2'], ['notitie', 'Notitie bij PVCV (za 12 dec) aangepast']]);
+  assert.deepEqual(Store.describeMatchChange(a, Object.assign({}, a, { updatedAt: 5 })), [], 'alleen tijdstempel → niets');
+  assert.deepEqual(Store.describeMatchChange(a, null), [{ kind: 'verwijderd', mid: 1, what: 'Wedstrijd tegen PVCV (za 12 dec) verwijderd' }]);
+});
+
+test('describeSquadChange: spelers, naam gewijzigd, inactief, liever niet, trainers, wedstrijdduur', () => {
+  const base = { players: [{ name: 'Arno' }, { name: 'Benno' }], settings: { periods: 4, minutes: 50 }, trainers: [{ name: 'Joop', role: 'hoofdtrainer' }] };
+  const w = n => Store.describeSquadChange(base, n).map(x => x.what);
+  assert.deepEqual(w(Object.assign({}, base, { players: base.players.concat([{ name: 'Cor' }, { name: 'Ivo' }]) })), ['Speler toegevoegd: Cor', 'Speler toegevoegd: Ivo']);
+  assert.deepEqual(w(Object.assign({}, base, { players: [{ name: 'Arno' }, { name: 'Bennie' }] })), ['Naam gewijzigd: Benno → Bennie']);
+  assert.deepEqual(w(Object.assign({}, base, { players: [{ name: 'Arno', active: false }, { name: 'Benno', avoid: ['S', 'K'] }] })),
+    ['Arno op inactief gezet', 'Benno liever niet: keeper, spits']);
+  assert.deepEqual(w(Object.assign({}, base, { trainers: [{ name: 'Joop', role: 'hoofdtrainer' }, { name: 'Mark', role: 'trainer' }] })), ['Trainer toegevoegd: Mark (trainer)']);
+  assert.deepEqual(w(Object.assign({}, base, { trainers: [] })), ['Trainer verwijderd: Joop']);
+  assert.deepEqual(w(Object.assign({}, base, { settings: { periods: 2, minutes: 50 } })), ['Wedstrijdduur: 2 periodes, 50 min']);
+  assert.deepEqual(w(JSON.parse(JSON.stringify(base))), []);
+});
+
+test('logboek: met sleutel naar t/{sleutel}/log, met naam; snel na elkaar = één regel; uitslag bijgewerkt', async () => {
+  const fb = makeFakeFirebase({ initial: { [`t/${KEY}/matches`]: [mk(2, '2026-12-05')], [`t/${KEY}/squad`]: SQUAD } });
+  const ls = KEY_LS(); ls.setItem(Config.LS_ME, 'Mark');
+  setup({ firebase: fb, localStorage: ls });
+  await Store.init({}); await settle();
+  const m = Store.getMatches()[0];
+  await Store.saveMatch(Object.assign({}, m, { aanwezig: ['Arno', 'Niels'] })); await settle();
+  await Store.saveMatch(Object.assign({}, Store.getMatches()[0], { aanvoerder: 'Niels' })); await settle();
+  let log = logOf(fb);
+  assert.equal(log.length, 1, 'twee opstellingswijzigingen binnen 15 min = één regel');
+  assert.equal(log[0].by, 'Mark');
+  assert.equal(log[0].kind, 'opstelling');
+  assert.match(log[0].what, /Team2 \(za 5 dec\) aangepast: Arno en Niels erbij, aanvoerder Niels/);
+  await Store.saveMatch(Object.assign({}, Store.getMatches()[0], { score: { home: 1, away: 0 } })); await settle();
+  await Store.saveMatch(Object.assign({}, Store.getMatches()[0], { score: { home: 2, away: 0 } })); await settle();
+  log = logOf(fb);
+  assert.deepEqual(log.filter(e => e.kind === 'uitslag').map(e => e.what), ['Stand tegen Team2 (za 5 dec): 2-0']);
+  clock += 20 * 60000;   // later opnieuw aanpassen → nieuwe regel
+  await Store.saveMatch(Object.assign({}, Store.getMatches()[0], { aanvoerder: 'Arno' })); await settle();
+  assert.equal(logOf(fb).filter(e => e.kind === 'opstelling').length, 2);
+  await Store.deleteMatch(2); await settle();
+  assert.ok(logOf(fb).some(e => e.kind === 'verwijderd' && e.mid === 2));
+  await Store.restoreFromTrash(2); await settle();
+  assert.ok(logOf(fb).some(e => e.kind === 'terug' && /teruggezet/.test(e.what)));
+  const sq = Store.getSquad(); sq.players.push({ name: 'Boris' }); await Store.saveSquad(sq); await settle();
+  assert.ok(logOf(fb).some(e => e.kind === 'speler' && e.what === 'Speler toegevoegd: Boris'));
+  assert.deepEqual(Object.keys(JSON.parse(ls.getItem(Config.LS_LOG)).pending), [], 'alles verstuurd');
+  // lezen: van de server, nieuwste eerst
+  fb.server[`t/${KEY}/log`] = Object.fromEntries(logOf(fb).map(e => [e.id, { t: e.t, by: e.by, kind: e.kind, what: e.what, mid: e.mid }]));
+  const r = await Store.getLog();
+  assert.equal(r.source, 'server');
+  assert.equal(r.entries[0].what, 'Speler toegevoegd: Boris');
+  assert.ok(r.entries.every((e, i, a) => !i || a[i - 1].t >= e.t));
+});
+
+test('logboek: regels weigeren het pad → lokaal bewaard, sync van wedstrijden gaat gewoon door', async () => {
+  const fb = makeFakeFirebase({ initial: { [`t/${KEY}/matches`]: [mk(2, '2026-12-05')], [`t/${KEY}/squad`]: SQUAD },
+    deny: (p, mode) => mode === 'write' && p.startsWith(`t/${KEY}/log`) });
+  const ls = KEY_LS();
+  setup({ firebase: fb, localStorage: ls });
+  await Store.init({}); await settle();
+  await Store.saveMatch(mk(3, '2026-12-19', { tegenstander: 'Maarssen' })); await settle();
+  assert.ok(fb.server[`t/${KEY}/matches`].some(m => m.id === 3));
+  assert.equal(Store.getStatus(), 'synced');
+  assert.equal(logOf(fb).length, 0);
+  const r = await Store.getLog();
+  assert.equal(r.denied, true);
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].pending, true);
+  assert.equal(r.entries[0].by, '');
+  assert.match(r.entries[0].what, /^Opstelling gemaakt tegen Maarssen \(za 19 dec\)/);
+});
+
+test('logboek: zonder sleutel alleen lokaal; na het aanzetten van de beveiliging alsnog verstuurd', async () => {
+  const fb = makeFakeFirebase({ initial: { jo10_matches: [mk(1, '2026-11-01')], jo10_squad: SQUAD } });
+  const ls = setup({ firebase: fb });
+  await Store.init({}); await settle();
+  await Store.saveMatch(Object.assign({}, Store.getMatches()[0], { score: { home: 4, away: 1 } })); await settle();
+  assert.ok(!fb.log.writes.some(w => w.includes('/log')));
+  let r = await Store.getLog();
+  assert.equal(r.keyless, true);
+  assert.equal(r.entries[0].what, 'Stand tegen Team1 (zo 1 nov): 4-1');
+  const res = await Store.enableSecurity(); await settle();
+  const base = `t/${res.key}/log/`;
+  assert.ok(Object.keys(fb.server).some(p => p.startsWith(base) && fb.server[p].kind === 'uitslag'));
+  assert.deepEqual(Object.keys(JSON.parse(ls.getItem(Config.LS_LOG)).pending), []);
 });

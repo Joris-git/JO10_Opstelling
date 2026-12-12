@@ -118,9 +118,9 @@
     fbPaths(key) {
       if (key && this.KEY_RE.test(key)) {
         const base = `${this.FB_TEAMS}/${key}`;
-        return { base, matches: `${base}/matches`, squad: `${base}/squad` };
+        return { base, matches: `${base}/matches`, squad: `${base}/squad`, log: `${base}/log` };
       }
-      return { base: '', matches: this.FB_MATCHES, squad: this.FB_SQUAD };
+      return { base: '', matches: this.FB_MATCHES, squad: this.FB_SQUAD, log: null };   // logboek alleen met sleutel
     },
     // Teamsleutel uit een geplakte tekst: volledige teamlink (…#k=<sleutel>), alleen de hash, of de kale sleutel.
     // → sleutel of null.
@@ -146,6 +146,7 @@
     LS_FORMATION: 'jo10_formatie_v2',             // laatst gekozen formatie (standaard voor een nieuwe wedstrijd)
     LS_ME: 'jo10_me_v2',                           // naam van de trainer op dit toestel ("Wie ben jij?")
     LS_TOUR: 'jo10_rondleiding_v1',                // rondleiding gezien / hint weggeklikt (tijdstempel) — zie js/tour.js
+    LS_LOG: 'jo10_log_v1',                         // wijzigingslog: nog te versturen regels + laatst gelezen kopie (zie Store.getLog)
     LS_WELCOME: 'jo10_welkom_v1',                  // welkomstronde na het openen van de teamlink gehad (tijdstempel)
     LS_KEY: 'jo10_teamkey_v1',                     // geheime teamsleutel van dit toestel (uit de teamlink #k=…)
 
